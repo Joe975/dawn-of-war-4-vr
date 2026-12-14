@@ -1,0 +1,44 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net6.0</TargetFramework>
+    <Nullable>disable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <BaseOutputPath>../../build/xr-stereo/bin/</BaseOutputPath>
+  </PropertyGroup>
+  <ItemGroup>
+    <EmbeddedResource Include="ControlGuide.png" LogicalName="ControlGuide.png" />
+    <Reference Include="BepInEx.Core" HintPath="$(BepInExDir)/core/BepInEx.Core.dll" Private="false" />
+    <Reference Include="BepInEx.Unity.IL2CPP" HintPath="$(BepInExDir)/core/BepInEx.Unity.IL2CPP.dll" Private="false" />
+    <Reference Include="0Harmony" HintPath="$(BepInExDir)/core/0Harmony.dll" Private="false" />
+    <Reference Include="Il2CppInterop.Runtime" HintPath="$(BepInExDir)/core/Il2CppInterop.Runtime.dll" Private="false" />
+    <Reference Include="Il2Cppmscorlib" HintPath="$(BepInExDir)/interop/Il2Cppmscorlib.dll" Private="false" />
+    <Reference Include="Il2CppSystem" HintPath="$(BepInExDir)/interop/Il2CppSystem.dll" Private="false" />
+    <Reference Include="Dow4.Battle.Interface" HintPath="$(BepInExDir)/interop/Dow4.Battle.Interface.dll" Private="false" />
+    <Reference Include="Dow4.Input.Interface" HintPath="$(BepInExDir)/interop/Dow4.Input.Interface.dll" Private="false" />
+    <Reference Include="Dow4.Input.InputModes.Standalone" HintPath="$(BepInExDir)/interop/Dow4.Input.InputModes.Standalone.dll" Private="false" />
+    <Reference Include="KingArt.Dow.ArmyPainter.Runtime" HintPath="$(BepInExDir)/interop/KingArt.Dow.ArmyPainter.Runtime.dll" Private="false" />
+    <Reference Include="UnityEngine.AnimationModule" HintPath="$(BepInExDir)/interop/UnityEngine.AnimationModule.dll" Private="false" />
+    <Reference Include="UnityEngine.CoreModule" HintPath="$(BepInExDir)/interop/UnityEngine.CoreModule.dll" Private="false" />
+    <Reference Include="UnityEngine.AudioModule" HintPath="$(BepInExDir)/interop/UnityEngine.AudioModule.dll" Private="false" />
+    <Reference Include="Unity.RenderPipelines.HighDefinition.Runtime" HintPath="$(BepInExDir)/interop/Unity.RenderPipelines.HighDefinition.Runtime.dll" Private="false" />
+    <Reference Include="Unity.RenderPipelines.Core.Runtime" HintPath="$(BepInExDir)/interop/Unity.RenderPipelines.Core.Runtime.dll" Private="false" />
+    <Reference Include="KingArt.BattleLib.Public" HintPath="$(BepInExDir)/interop/KingArt.BattleLib.Public.dll" Private="false" />
+    <Reference Include="Assembly-CSharp" HintPath="$(BepInExDir)/interop/Assembly-CSharp.dll" Private="false" />
+    <Reference Include="UnityEngine.UIModule" HintPath="$(BepInExDir)/interop/UnityEngine.UIModule.dll" Private="false" />
+    <Reference Include="UnityEngine.ImageConversionModule" HintPath="$(BepInExDir)/interop/UnityEngine.ImageConversionModule.dll" Private="false" />
+    <Reference Include="UnityEngine.PhysicsModule" HintPath="$(BepInExDir)/interop/UnityEngine.PhysicsModule.dll" Private="false" />
+    <Reference Include="UnityEngine.UI" HintPath="$(BepInExDir)/interop/UnityEngine.UI.dll" Private="false" />
+    <Reference Include="Unity.InputSystem" HintPath="$(BepInExDir)/interop/Unity.InputSystem.dll" Private="false" />
+    <Reference Include="KingArt.Ui.Public" HintPath="$(BepInExDir)/interop/KingArt.Ui.Public.dll" Private="false" />
+    <Reference Include="Dow4.Selection.Standalone" HintPath="$(BepInExDir)/interop/Dow4.Selection.Standalone.dll" Private="false" />
+    <Reference Include="Dow4.Gameplay.Standalone" HintPath="$(BepInExDir)/interop/Dow4.Gameplay.Standalone.dll" Private="false" />
+    <Reference Include="Dow4.Entities" HintPath="$(BepInExDir)/interop/Dow4.Entities.dll" Private="false" />
+    <Reference Include="KingArt.RTSCamera.Public" HintPath="$(BepInExDir)/interop/KingArt.RTSCamera.Public.dll" Private="false" />
+    <Reference Include="KingArt.Utils.Public" HintPath="$(BepInExDir)/interop/KingArt.Utils.Public.dll" Private="false" />
+  </ItemGroup>
+  <Target Name="CheckGameReferences" BeforeTargets="ResolveReferences">
+    <Error Condition="!Exists('$(BepInExDir)/interop/UnityEngine.CoreModule.dll')"
+           Text="Set BepInExDir to a BepInEx installation with game interop assemblies." />
+  </Target>
+</Project>

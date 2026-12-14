@@ -1,0 +1,18 @@
+Dawn of War IV VR third-party notices
+
+This package contains only the mod's own code (MIT, see LICENSE). The installer downloads
+the components below from their official sources and checks each against a pinned SHA-256.
+They are not bundled.
+
+Component            License        Source
+BepInEx 6 be.793     LGPL-2.1       github.com/BepInEx/BepInEx, builds.bepinex.dev
+  includes Il2CppInterop (LGPL-3.0), HarmonyX (MIT), Cpp2IL / LibCpp2IL (MIT),
+  Unity Doorstop (LGPL-2.1), .NET runtime (MIT). Their licence texts are in the
+  BepInEx download.
+Unity base libraries  Unity          unity.bepinex.dev, fetched by BepInEx on first start
+
+Change made on your PC: the installer raises one parser limit in BepInEx's LibCpp2IL.dll
+(MIT) from 786,432 to 1,048,576 entries so it can read this game's metadata. The input and
+output files are pinned by hash.
+
+SteamVR's OpenXR loader is used from your SteamVR install, not copied.

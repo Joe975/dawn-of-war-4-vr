@@ -1,0 +1,51 @@
+Dawn of War IV VR
+
+Unofficial, free fan mod. Not made or endorsed by KING Art, PLAION, Deep Silver or
+Games Workshop. The official game: https://store.steampowered.com/app/2272360/
+Play solo Skirmish. Multiplayer is untested; don't use the mod online.
+
+WHAT YOU NEED
+- Warhammer 40,000: Dawn of War IV on Steam, Steam build 27288060 (the December 2026
+  version). The installer checks it. After a game update the mod stays off until a
+  mod update supports the new build.
+- A PC VR headset with SteamVR set as the OpenXR runtime. Tested on a Valve Index.
+- Index or Quest Touch controllers, or keyboard and mouse with
+  Camera only. Quest: stream through Steam Link, Virtual Desktop in SteamVR mode, or Quest
+  Link with SteamVR as the OpenXR runtime. Quest is untested so far.
+- A strong PC. On a Ryzen 7700X and RTX 4090: about 42 fps early in a match, 33-38 fps
+  with 200 units, 26-28 fps in the biggest late-game battles.
+- About 1 GB free on your system drive, and internet for the first install.
+
+INSTALL
+1. Extract the ZIP anywhere and double-click DawnOfWar4VR.cmd. Windows may warn you
+   because the mod isn't signed: click More info, then Run anyway.
+2. Work down the five steps in the window. Each one says what's wrong and how to fix it.
+   Install downloads BepInEx and makes a VR copy of the game's program files in
+   %LOCALAPPDATA%\DawnOfWar4VR\player\game. It links to your Steam game data. Your Steam
+   folder isn't changed, so a normal Steam launch stays unmodded.
+3. Click Play in VR. The first start takes several minutes while BepInEx prepares the
+   game. Later starts are faster. Windows Firewall asks about the VR copy of
+   DawnOfWar4.exe the first time, because it's a new program path. Solo Skirmish worked
+   with the question left open; your normal Steam game keeps its own setting.
+
+CONTROLS
+Motion controls (default): trigger selects, A or X gives orders, sticks move and turn,
+grip both hands to scale and move the battlefield. Hold B or Y to recenter.
+Camera only: the headset shows the game camera. Play with keyboard and mouse. F8 recenters.
+
+KNOWN ISSUES
+- Selecting moving units, and selecting at soldier height, is unreliable.
+- The pointer can't scroll lists, such as the painter's style lists.
+- Large battles run at 26-28 fps. Big battles are slow in the flat game too.
+
+SAVES
+Before the first VR launch the installer copies your save folder to
+%LOCALAPPDATA%\DawnOfWar4VR\player\backups. VR and normal play share the same saves.
+
+UNINSTALL
+Click Uninstall. It removes the VR copy. Settings, logs and save backups stay in
+%LOCALAPPDATA%\DawnOfWar4VR\player. Delete that folder to remove everything.
+
+PROBLEMS
+Open logs, then report the issue on the GitHub page with the newest log. Logs can hold
+your Windows user name.

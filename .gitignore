@@ -1,0 +1,14 @@
+# Build output
+bin/
+obj/
+build/
+out/
+# Game files, dumps and logs never belong here
+*.exe
+*.dll
+*.pdb
+*.dmp
+*.mdmp
+*.log
+*.zip
+.env
