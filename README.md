@@ -1,8 +1,9 @@
 # Dawn of War IV VR
 
-Seated tabletop VR for Warhammer 40,000: Dawn of War IV. The battlefield sits on a table in
-front of you; point and click with motion controllers, or play with keyboard and mouse while
-the headset shows the game camera.
+VR for Warhammer 40,000: Dawn of War IV with full motion controls. The battlefield sits on a
+table in front of you: select and order units with hand lasers, grab the world to move, scale
+and turn it, and recall control groups from buttons above the battle HUD. Prefer keyboard
+and mouse? Camera only mode puts the game camera in the headset instead.
 
 **Unofficial, free fan mod.** Not made or endorsed by KING Art, PLAION, Deep Silver or Games
 Workshop. The official game: <https://store.steampowered.com/app/2272360/>. Tested in solo
