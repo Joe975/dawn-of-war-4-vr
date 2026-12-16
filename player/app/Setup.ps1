@@ -123,10 +123,24 @@ function Install-VrCopy([string]$Root, [string]$Dest, [string]$BepZip, $Release)
     if ($full.StartsWith([IO.Path]::GetFullPath($Root).TrimEnd('\') + '\', [StringComparison]::OrdinalIgnoreCase)) {
         throw 'The VR copy must be outside the Steam game folder.'
     }
+    $config = "$Dest\DawnOfWar4\BepInEx\config"
+    $saved = @()
     if (Test-Path -LiteralPath $Dest) {
         if (!(Test-Path -LiteralPath "$Dest\owned.json")) {
             if (Get-ChildItem -LiteralPath $Dest -Force) { throw "$Dest already holds other files. Choose an empty folder." }
-        } else { Remove-VrCopy $Dest }
+        } else {
+            # Keep the two player files outside the replaceable copy, even if installation fails.
+            $backup = Join-Path (Split-Path -Parent $full) ("backups\settings-" + [guid]::NewGuid().ToString('N'))
+            foreach ($name in 'local.dow4vr.xr-stereo.cfg', 'local.dow4vr.xr-stereo.dashboard.json') {
+                $source = Join-Path $config $name
+                if (Test-Path -LiteralPath $source -PathType Leaf) {
+                    [void][IO.Directory]::CreateDirectory($backup)
+                    [IO.File]::Copy($source, "$backup\$name")
+                    $saved += $name
+                }
+            }
+            Remove-VrCopy $Dest
+        }
     }
     New-Item -ItemType Directory -Force -Path "$Dest\DawnOfWar4" | Out-Null
     $owned = [Collections.Generic.List[string]]::new()
@@ -150,6 +164,7 @@ function Install-VrCopy([string]$Root, [string]$Dest, [string]$BepZip, $Release)
     New-Item -ItemType Directory -Force -Path "$Dest\DawnOfWar4\BepInEx\config", "$Dest\DawnOfWar4\BepInEx\plugins" | Out-Null
     [IO.File]::WriteAllText("$Dest\DawnOfWar4\BepInEx\config\BepInEx.cfg",
         "[IL2CPP]`r`nScanMethodRefs = false`r`n`r`n[Logging]`r`nUnityLogListening = false`r`n")
+    foreach ($name in $saved) { [IO.File]::Copy("$backup\$name", "$config\$name") }
     $record = [ordered]@{ root = [IO.Path]::GetFullPath($Root); build = (Get-GameBuild $Root $Release)
         version = $Release.version; links = $links; owned = $owned }
     [IO.File]::WriteAllText("$Dest\owned.json", ($record | ConvertTo-Json -Depth 4))

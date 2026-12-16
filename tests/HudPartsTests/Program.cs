@@ -149,6 +149,27 @@ Near(parts.PointAt(order),buttonPoint + shift,"whole page moves controls");
 parts.Reset();
 parts.Place(centre,identity,size);
 Near(parts.Page.Centre,centre,"recenter restores entire page");
+{
+    // Two grips on the whole page (striped handles) scale it about its centre (Joe, 2026-12-15).
+    float width0 = parts.Page.Right.Length();
+    var mapBefore = parts.PointAt(map);
+    var leftHand = hand with { Position = new(-.1f,0,0) };
+    var rightHand = hand with { Position = new(.1f,0,0) };
+    Assert(parts.Step(2,-1,HudParts.Whole,default,rightHand), "whole page grip for resize");
+    parts.Step(3,-1,-1,leftHand,rightHand);
+    parts.Step(3,-1,-1,leftHand with { Position = new(-.2f,0,0) },rightHand with { Position = new(.2f,0,0) });
+    Assert(Math.Abs(parts.Page.Right.Length() - 2*width0) < 1e-4f, "two grips double the page");
+    Near(parts.Page.Centre, centre, "page grows about its centre");
+    Near(parts.PointAt(map), centre + 2*(mapBefore - centre), "controls scale with the page");
+    parts.Step(3,-1,-1,leftHand with { Position = new(-2f,0,0) },rightHand with { Position = new(2f,0,0) });
+    Assert(Math.Abs(parts.Page.Right.Length() - parts.WholeMax*width0) < 1e-3f, "page size clamps at ResizeMax");
+    parts.Step(0,-1,-1,default,default);
+    parts.Place(centre,identity,size);
+    Assert(Math.Abs(parts.Page.Right.Length() - parts.WholeMax*width0) < 1e-3f, "resized page stays after release");
+    parts.Reset();
+    parts.Place(centre,identity,size);
+    Assert(Math.Abs(parts.Page.Right.Length() - width0) < 1e-4f, "recenter restores page size");
+}
 var remainder = parts.Tiles.ToList();
 var labels = new List<HudTile>();
 var marker = new HudTile(new(.32f,.46f), new(.36f,.52f), centre + shift, .01f*Vector3.UnitX,.01f*Vector3.UnitY);
@@ -329,6 +350,16 @@ Assert(!DragOutline.Plane(centre,Vector3.UnitZ,0,50,out _) &&
     dash.Step(0,-1,-1,hand,default);
     Layout();
     Near(dash.Tiles[1].Centre,strip.Centre+shift,"independent roster");
+    {
+        // Tactical pause dims the whole HUD; the hidden areas between panels must not catch the laser.
+        int back = HudParts.Modules;
+        var target = dash.Tiles[back].Centre;
+        Assert(dash.Pick(default, Vector3.Normalize(target), _ => true, out _, out _) == back, "backdrop is pickable in play");
+        dash.BackdropHidden = true;
+        Assert(dash.Pick(default, Vector3.Normalize(target), _ => true, out _, out _) < HudParts.Modules, "paused backdrop never catches the laser");
+        Assert(dash.Pick(default, Vector3.Normalize(dash.Tiles[1].Centre), _ => true, out _, out _) == 1, "paused panels stay usable");
+        dash.BackdropHidden = false;
+    }
     dash.Step(1,HudParts.Whole,-1,hand,default);
     dash.Step(1,-1,-1,hand with {Position=shift},default);
     dash.Step(0,-1,-1,hand,default);

@@ -247,7 +247,7 @@ internal sealed class Overhead
         alphas.Clear();
         Faded = 0;
         if (sources.Count == 0 && extra.Count == 0 && !tooltip.HasValue) return;
-        if (split) page.AddRange(parts.Tiles);
+        if (split) page.AddRange(parts.BackdropHidden && parts.Modular ? parts.Tiles.Take(HudParts.Modules) : parts.Tiles);
         else page.Add(parts.Page);
         if (tooltip.HasValue) HudTile.Extract(page, popup, tooltip.Value);
         var inverse = Quaternion.Inverse(rot);

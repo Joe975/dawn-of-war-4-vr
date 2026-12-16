@@ -25,6 +25,10 @@ Skirmish only. Multiplayer is untested; don't use the mod online.
 
 ### Install and play
 
+**Updating from 0.1.0?** Quit the game, extract the new ZIP to a fresh folder
+and run its `DawnOfWar4VR.cmd`. Click **Update**, then **Play in VR**.
+The installer keeps your dashboard layout and mod settings.
+
 1. Download the ZIP from [Releases](../../releases), extract it anywhere and double-click
    `DawnOfWar4VR.cmd`. Windows may warn you because the mod isn't signed: click More info,
    then Run anyway.
@@ -51,6 +55,7 @@ recenters.
 
 ### Known issues
 
+- Aim at open ground for waypoints. A hit on a building can send a unit to a different point on that building.
 - Selecting moving units, and selecting at soldier height, is unreliable.
 - The pointer can't scroll lists, such as the painter's style lists.
 - Large battles run at 26-28 fps. Big battles are slow in the flat game too.

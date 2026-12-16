@@ -316,6 +316,20 @@ internal sealed class HudOverlay
         return false;
     }
 
+    // Record a raycast candidate, never infer that a button activated from this.
+    internal string UiCandidate(N2 pixel)
+    {
+        try
+        {
+            if (IsUi(pixel))
+                for (int i = 0; i < results.Count; i++)
+                    if (results[i].module?.TryCast<GraphicRaycaster>() != null)
+                        return results[i].gameObject?.name;
+        }
+        catch (Exception e) { return "unavailable: " + e.Message; }
+        return null;
+    }
+
     // Draw in metres in the same tracking frame as the controller and eye poses.
     public void Draw(RenderTexture target, Matrix4x4 projection, Vector3 eye, Quaternion orientation, Cursor cursor)
     {
@@ -352,7 +366,7 @@ internal sealed class HudOverlay
             else if (Split)
             {
                 // Every crop uses the same native pixels for rendering and input.
-                foreach (var tile in Parts.Tiles)
+                foreach (var tile in Parts.BackdropHidden && Parts.Modular ? Parts.Tiles.Take(HudParts.Modules) : Parts.Tiles)
                     Tile(tile);
             }
             else Quad(centre, x, y, Color.white, Motion.Menu);

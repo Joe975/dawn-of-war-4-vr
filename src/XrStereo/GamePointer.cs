@@ -16,6 +16,19 @@ internal sealed partial class GamePointer
     Mouse device;
     public bool RightHeld => device != null && device.rightButton.isPressed;
     Button held;
+    int sentFrame = -1, blockedFrame = -1;
+    internal object Output => new { queued = sentFrame == Time.frameCount, pixel = last, button = held,
+        key = synthetic.ToString(), physicalDrag = blockedFrame == Time.frameCount,
+        observed = ObserveMouse() };
+    object ObserveMouse()
+    {
+        try
+        {
+            var p = device.position.ReadValue();
+            return new { pixel = new N2(p.x, p.y), select = device.leftButton.isPressed, order = device.rightButton.isPressed };
+        }
+        catch (Exception e) { return new { unavailable = e.Message }; }
+    }
     N2 last;
     InGameHudView view;
     TitleView title;
@@ -110,6 +123,7 @@ internal sealed partial class GamePointer
     }
 
     public bool Paused => Time.timeScale <= 0 || (view != null && view.ViewModel?._pauseDialog == true);
+    public bool PauseDialog => view != null && view.ViewModel?._pauseDialog == true;
     public bool CanPause => !Motion.Menu && view != null && view.isActiveAndEnabled &&
         view.ViewModel != null && !view.ViewModel._pauseDialog;
 
@@ -117,7 +131,9 @@ internal sealed partial class GamePointer
     {
         var model = !Motion.Menu && HasHud() ? view.ViewModel : null;
         var selection = model != null && !model._pauseDialog ? model.SelectionManager : null;
-        bool battle = selection != null && Time.timeScale > 0;
+        // A tactical pause (timeScale 0, no pause dialog) stays a battle: dashboard, flying and scaling
+        // keep working so the player can look around (Joe 2026-12-15). The Escape pause dialog does not.
+        bool battle = selection != null;
         manager = battle ? selection : null;
         if (Motion.KeyboardMouse)
         {
@@ -222,10 +238,29 @@ internal sealed partial class GamePointer
         if (shortcut != Key.None) KeyState(shortcut);
         else if (cursor.Shift) KeyState(Key.LeftShift);
         else if (held == Button.Up || synthetic != Key.LeftShift) KeyState(Key.None);
+        if (check is { } due && Time.frameCount > due.Frame)
+        {
+            // One frame later the game has consumed the event: where does that pixel land now?
+            XrStereoPlugin.L.LogInfo($"Motion aim check next frame back={Fmt(Ground?.Invoke(due.Pixel))} err={Err(due.World, Ground?.Invoke(due.Pixel))}");
+            check = null;
+        }
         if (held != cursor.Button)
-            XrStereoPlugin.L.LogInfo($"Motion request hand={cursor.Owner} surface={cursor.Hit.Surface} mouse={cursor.Button} at={cursor.Hit.Pixel}");
+        {
+            var landed = cursor.Hit.Surface == Surface.World ? Ground?.Invoke(cursor.Hit.Pixel) : null;
+            XrStereoPlugin.L.LogInfo($"Motion request hand={cursor.Owner} surface={cursor.Hit.Surface} mouse={cursor.Button} at={cursor.Hit.Pixel}" +
+                (cursor.Hit.Surface == Surface.World ? $" laser={Fmt(cursor.Hit.World)} back={Fmt(landed)} err={Err(cursor.Hit.World, landed)}" : ""));
+            if (cursor.Hit.Surface == Surface.World && cursor.Button != Button.Up && cursor.Hit.World.HasValue)
+                check = (Time.frameCount, cursor.Hit.Pixel, cursor.Hit.World.Value);
+        }
         Queue(cursor.Hit.Pixel, cursor.Button);
     }
+
+    // Diagnostic: ground under a screen pixel through the native camera, set by Motion each frame.
+    internal static Func<N2, System.Numerics.Vector3?> Ground;
+    (int Frame, N2 Pixel, System.Numerics.Vector3 World)? check;
+    static string Fmt(System.Numerics.Vector3? v) => v is { } p ? $"({p.X:F1},{p.Y:F1},{p.Z:F1})" : "none";
+    static string Err(System.Numerics.Vector3? a, System.Numerics.Vector3? b) =>
+        a is { } p && b is { } q ? $"{System.Numerics.Vector3.Distance(p, q):F2}m" : "n/a";
 
     public void Release()
     {
@@ -260,13 +295,18 @@ internal sealed partial class GamePointer
                 state->stateSizeInBytes < sizeof(MouseState))
                 throw new InvalidOperationException("Unsupported mouse state");
             var mouse = (MouseState*)state->state;
-            if (held == Button.Up && (mouse->buttons & 3) != 0) return; // physical mouse owns a drag
+            if (held == Button.Up && (mouse->buttons & 3) != 0)
+            {
+                blockedFrame = Time.frameCount;
+                return; // physical mouse owns a drag
+            }
             var target = new Vector2(pixel.X, pixel.Y);
             mouse->delta = target - mouse->position;
             mouse->position = target;
             mouse->scroll = Vector2.zero;
             mouse->buttons = (ushort)((mouse->buttons & ~3) | (int)button);
             InputSystem.QueueEvent(evt);
+            sentFrame = Time.frameCount;
             if (button == Button.Order && held != Button.Order) OrdersSent++;
             held = button;
             last = pixel;

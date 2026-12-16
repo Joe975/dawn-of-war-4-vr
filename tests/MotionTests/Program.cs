@@ -86,11 +86,11 @@ Check(InputReadiness.Check(true,true,false,true,true,false)==InputGate.Hud,"prob
 
 Cursor Step(float trigger = 0, int? selection = null, Surface target = Surface.World,
     bool tracked = true, float other = 0, float grip = 0, long context = 1, bool battle = true,
-    bool drag = false, float primary = 0, float modifier = 0)
+    bool drag = false, float primary = 0, float modifier = 0, bool occluded = false)
 {
     Hand hand = new(tracked, default, Vector3.UnitZ, trigger, grip, primary);
     Hand left = new(true, default, Vector3.UnitZ, other, 0, modifier);
-    return router.Step(new(left, hand, new(Surface.World, a), new(target, drag ? b : a),
+    return router.Step(new(left, hand, new(Surface.World, a), new(target, drag ? b : a, Occluded: occluded),
         selection, battle, context), .65f, .35f, .01f, 1);
 }
 
@@ -462,6 +462,21 @@ Step(0, 227);
 Step(1, 227, Surface.Blocked);
 Check(Step(1, 227, tracked:false).Button == Button.Up && Step(1, 227).Button == Button.Up,
     "tracking loss cancels focus retry");
+{
+    // Occluded presses: pan and retry once, then press even if still occluded. Hover is unaffected.
+    var laser = new Vector3(57.4f,-.6f,203.3f);
+    Check(GroundPixel.Occluded(laser, new Vector3(76.8f,24.5f,182.3f), 2) && !GroundPixel.Occluded(laser, laser + Vector3.UnitX, 2)
+        && !GroundPixel.Occluded(laser, null, 2) && !GroundPixel.Occluded(laser, laser * 2, 0), "occlusion limit");
+    router.Cancel();
+    Check(Step(0, 230, occluded:true).Button == Button.Up && !Step(0, 230, occluded:true).Focus, "occluded hover is quiet");
+    var hidden = Step(1, 230, occluded:true);
+    Check(hidden.Focus && hidden.Button == Button.Up, "occluded press pans first");
+    Check(Step(1, 230, occluded:true).Button == Button.Select, "retry presses even if still occluded");
+    Step(0, 230);
+    Step(0,230,primary:1,occluded:true);
+    Check(Step(0,230,occluded:true).Focus && Step(0,230).Button == Button.Order, "occluded order pans and retries");
+    Step(0, 230);
+}
 var anchorTable = new Table();
 var viewer = new Vector3(.32f, .18f, -.13f);
 var feet = anchorTable.Foot(viewer, Vector3.UnitY, 1.3f);
@@ -524,6 +539,13 @@ var blockedHover = obstructedCursor() with { Focus = false };
 Check(ViewFollow.FollowPreview(blockedHover,true) && !ViewFollow.FollowPreview(blockedHover,false) &&
     !ViewFollow.FollowPreview(obstructedCursor(),true),"placement hover before a click only");
 var viewing = new Cursor(-1,default,Button.Up,0);
+// Frame 7358 of the 2026-12-17 headset run. The router has sent Up but
+// Unity still sees the right mouse button down. A pan here moved the order 54 m.
+var releaseWorld = new Cursor(1,new(Surface.World,new(1286,691)),Button.Up,0);
+Check(!ViewFollow.CanFollow(releaseWorld,false,false,orderHeld:true) &&
+    !ViewFollow.CanFollow(viewing,false,false,orderHeld:true),"wait for native order release before following head");
+Check(ViewFollow.CanFollow(releaseWorld,false,false,orderHeld:false),
+    "resume head follow as soon as native order released");
 Check(ViewFollow.CanFollow(viewing,false,false) && !ViewFollow.CanFollow(viewing,true,false) &&
     !ViewFollow.CanFollow(viewing with { Button=Button.Select },false,false) &&
     !ViewFollow.CanFollow(viewing with { Hit=new(Surface.Ui,default) },false,false),"no camera chase during placement, drag or UI");
@@ -783,6 +805,41 @@ Check(Aim(155,confirm:1,hit:Surface.Ui).Button==Button.Up,"UI right drag uses pa
 Check(Aim(201,confirm:1,hit:Surface.Ui) is { Button:Button.Order, Hit.Pixel.X:100 } &&
     Aim(206,confirm:1,hit:Surface.Ui).Hit.Pixel.X==206,"held UI right button");
 Check(Aim(260,confirm:1).Button==Button.Up && Aim(275).Button==Button.Up,"UI drag cannot escape to world");
+{
+    // Joe 2026-12-15: the trigger selection box stopped growing when the hand's ground point
+    // passed under the game's own screen UI or off screen. A held drag keeps following.
+    var size = new Vector2(2560, 1440);
+    Check(GroundPixel.Of(new(500,400,10), size, false, false) == new Vector2(500,400), "Ground pixel on open screen");
+    Check(GroundPixel.Of(new(100,100,10), size, true, false) == null, "Fresh press never lands on native UI");
+    Check(GroundPixel.Of(new(3000,100,10), size, false, false) == null, "Fresh press never lands off screen");
+    Check(GroundPixel.Of(new(100,100,10), size, true, true) == new Vector2(100,100), "Held drag follows over native UI");
+    Check(GroundPixel.Of(new(3000,-50,10), size, false, true) == new Vector2(2559,0), "Held drag clamps at the screen edge");
+    Check(GroundPixel.Of(new(100,100,-1), size, false, true) == null, "Ground behind the camera has no pixel");
+}
+{
+    // Joe 2026-12-15: shift-queued A/X orders while sweeping the pointer. Presses drifted
+    // ~100 px before release (log orders-20261215), became right drags and misplaced waypoints.
+    var orderRouter = new PointerRouter();
+    float orderSlop = .15f*1440;
+    Cursor Order(float x, float confirm, float time) =>
+        orderRouter.Step(new(default,new(true,default,Vector3.UnitZ,0,0,confirm),default,
+            new(Surface.World,new(x,500)),null,true,71),.65f,.35f,.01f,1,86,17,now:time,
+            clickTolerance:.04f*1440,orderSlop:orderSlop);
+    Order(100,0,0);
+    Order(100,1,.05f);
+    for (int i=1; i<=10; i++)
+    {
+        var c = Order(100+10*i,1,.05f+.05f*i);
+        Check(c.Button == Button.Up || c.Hit.Pixel.X == 100, $"drifting A never presses away from the press point ({c.Button} at {c.Hit.Pixel.X})");
+    }
+    var tap = Order(200,0,.6f);
+    Check(tap is { Button:Button.Order, Hit.Pixel.X:100 }, $"drifted A orders at the press point ({tap.Button} at {tap.Hit.Pixel.X})");
+    Check(Order(200,0,.65f) is { Button:Button.Up }, "then releases");
+    Order(200,0,.7f);
+    Order(200,1,.75f);
+    Order(200+orderSlop+20,1,1.2f);
+    Check(Order(200+orderSlop+30,1,1.25f).Hit.Pixel.X > 200+orderSlop, "a big deliberate sweep still drags");
+}
 Aim(200,1);
 Check(gestures.CapturesWorld(1) && !gestures.CapturesWorld(0),"only captured hand bypasses panel");
 Check(Aim(0,hit:Surface.None) is { Button:Button.Up, Hit.Pixel.X:200, Hit.Surface:Surface.World }
@@ -828,4 +885,80 @@ var wristProbe = Enumerable.Range(0,16).Select(_=>probe.Next(4).Right).ToArray()
 Check(wristProbe[4].Roll==0 && Math.Abs(wristProbe[9].Roll-36)<.001f && wristProbe[9].Grip==1 &&
     wristProbe[12].Grip==0 && wristProbe.All(p=>p.Target==wristProbe[0].Target && p.Offset==default && p.Dock),
     "roll around a fixed ray");
+// Hold the off-hand modifier across eight separate A presses, including the sweeps between them.
+{
+    var pathRouter = new PointerRouter();
+    int starts = 0;
+    bool heldOrder = false;
+    for (int f = 0; f < 192; ++f)
+    {
+        int step = f / 24, phase = f % 24;
+        bool confirm = phase is >= 10 and < 15;
+        Vector2 Waypoint(int index) => new(index % 2 == 0 ? 600 : 1400, 400 + 70 * index);
+        var target = Waypoint(step);
+        var pointer = Vector2.Lerp(Waypoint(Math.Max(0, step-1)), target, Math.Min(1, phase / 8f));
+        var current = pathRouter.Step(new(
+            new(true, -Vector3.UnitX, Vector3.UnitZ, 0, 0, f is >= 2 and < 190 ? 1 : 0),
+            new(true, Vector3.UnitX, Vector3.Normalize(new Vector3(pointer, 1000)), 0, 0, confirm ? 1 : 0),
+            new(Surface.World, new(250, 420)), new(Surface.World, pointer), 42, true, 71),
+            .65f, .35f, .01f, 1, 86, 17, now:f/60f, orderSlop:216);
+        if (current.Button == Button.Order && !heldOrder) ++starts;
+        heldOrder = current.Button == Button.Order;
+        Check(confirm ? heldOrder && current.Owner == 1 && current.Shift && current.Hit.Pixel == target
+                      : current.Button == Button.Up, $"zigzag at frame {f} routed {current}");
+    }
+    Check(starts == 8, $"expected eight shifted orders, got {starts}");
+}
+
+// A relaxed squeeze after a load used to prevent the trigger from ever arming.
+{
+    var menu = new PointerRouter();
+    Cursor Input(long scene, float t, float g, float a = 0, bool valid = true, bool battle = false) =>
+        menu.Step(new(default, new(valid, default,Vector3.UnitZ,t,g,a), default,
+            new(battle ? Surface.World : Surface.Ui,new(300,400)),null,battle,scene),
+            .65f,.35f,.01f,1,pageGrips:true);
+    Input(1,0,0);
+    Input(2,0,.4f);
+    Check(Input(2,1,.4f).Button == Button.Select, "first menu trigger with resting grip after load");
+    Check(Input(3,1,.4f).Button == Button.Up, "trigger cannot carry across load");
+    Check(Input(3,1,0).Button == Button.Up, "grip release cannot synthesize trigger");
+    Input(3,0,0);
+    Check(Input(3,1,0).Button == Button.Select, "released trigger rearmed");
+    Input(4,0,1);
+    Check(Input(4,0,1).Grips == 0, "held grip cannot grab new layout");
+    Input(4,0,0);
+    Check(Input(4,0,1).Grips == 2, "new grip can grab");
+    Input(4,0,0,valid:false);
+    Check(Input(4,1,0).Button == Button.Up, "no synthetic click on tracking return");
+    Input(4,0,.4f);
+    Check(Input(4,1,.4f).Button == Button.Select, "fresh click after tracking return");
+    Input(5,0,.4f,1,battle:true);
+    Check(Input(5,0,.4f,0,battle:true).Button == Button.Up, "carried confirm release cannot order");
+    Input(5,0,.4f,1,battle:true);
+    Check(Input(5,0,.4f,0,battle:true).Button == Button.Order, "fresh order despite resting grip");
+}
+{
+    var dir = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString());
+    using (var trace = new InputTrace(dir, 27288060))
+    {
+        trace.Write(new { frame = 101, gate = InputGate.Hands,
+            hand = new XrHands.Sample(true, new XrPosef { Px = .25f }, XrPosef.Identity, .9f, .4f),
+            orders = new[] { InputTrace.Order(71,"Move",true,true,12,-8),
+                InputTrace.Order(72,"Move",false,false,0,0) } });
+        using var reader = new StreamReader(new FileStream(trace.FileName, FileMode.Open, FileAccess.Read, FileShare.ReadWrite));
+        var rows = reader.ReadToEnd().Split('\n', StringSplitOptions.RemoveEmptyEntries);
+        Check(rows.Length == 2 && rows[0].Contains("27288060"), "read trace during play");
+        using var doc = System.Text.Json.JsonDocument.Parse(rows[1]);
+        var row = doc.RootElement;
+        Check(row.GetProperty("gate").GetString()=="Hands" &&
+            row.GetProperty("hand").GetProperty("Aim").GetProperty("Px").GetSingle()==.25f, "raw controller pose");
+        var list = row.GetProperty("orders");
+        Check(list[0].GetProperty("target").GetProperty("z").GetSingle()==8 &&
+            list[1].GetProperty("target").ValueKind == System.Text.Json.JsonValueKind.Null, "convert map Y once, no made-up targets");
+    }
+    using (var second = new InputTrace(dir, 27288060))
+        Check(Directory.GetFiles(dir).Length == 2, "preserve first recording on relaunch");
+    foreach (var file in Directory.GetFiles(dir)) File.Delete(file);
+    Directory.Delete(dir);
+}
 Console.WriteLine($"PASS {checks} motion checks");

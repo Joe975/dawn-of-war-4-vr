@@ -2,7 +2,7 @@
 $ErrorActionPreference = 'Stop'
 $InstallFiles = @('DawnOfWar4VR.cmd','Launcher.ps1','Profile.ps1','Play.ps1','run-vr.ps1','XrStereo.dll','README.txt')
 function New-PlayerConfig([string]$Original,[ValidateSet('Snap','Smooth','KeyboardMouse')][string]$Mode,
-    [ValidateRange(15,360)][int]$Speed,[ValidateRange(10,200)][int]$WorldScale,[hashtable]$Extra=@{}) {
+    [ValidateRange(15,360)][int]$Speed,[ValidateRange(10,200)][int]$WorldScale,[hashtable]$Extra=@{},[switch]$RecordHands) {
     $native = $Mode -eq 'KeyboardMouse'
     # Motion controls never draw the desktop battlefield. Camera only keeps it for native input.
     $boost = !$native
@@ -11,7 +11,7 @@ function New-PlayerConfig([string]$Original,[ValidateSet('Snap','Smooth','Keyboa
         Hud = @{ ExtendedLabels=$true; LabelCone=60; LabelFadeAngle=20; WorldLabels=$true }; Motion = @{ KeyboardMouse=$native; MotionControls=!$native; SmoothTurn=($Mode -eq 'Smooth')
             SmoothTurnSpeed=$Speed; MenuScreen=$true; PanelDistance=$panel }
         Performance = @{ Stereo=$true; FlatView=$true; HeadsetOnly=$boost; DesktopHudOnly=$false; SubmitMode='RenderEvent' }
-        Diagnostics = @{ EarlyBegin=$boost; HeadPath='Off'; HandProbe=''; RenderWhenIdle=$false; AnchorLock=$false
+        Diagnostics = @{ RecordHands=($RecordHands -and !$native); EarlyBegin=$boost; HeadPath='Off'; HandProbe=''; RenderWhenIdle=$false; AnchorLock=$false
             IgnoreHeadRotation=$false; DesktopBare=$false; DesktopSkip=$false; RightFirst=$false
             GpuTiming=$false; FlushAfterEye0=$false; ShadowCascades=0; ShadowRangeFactor=1
             HookTimers=''; VolumeOff=''; CamerasOff=''; LightShadowsOff='' }

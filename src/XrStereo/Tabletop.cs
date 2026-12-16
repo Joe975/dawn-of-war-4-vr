@@ -7,12 +7,35 @@ internal enum Button { Up, Select, Order, Hotkey, Guide }
 internal enum GroupAction { None, Save, Recall, Army, Base, Alert }
 // World is the ground point under a world hit. Pixels belong to the native camera
 // and go stale when it pans; the router re-projects World through FrameInput.Project.
-internal readonly record struct Hit(Surface Surface, Vector2 Pixel, int Slot = 0, Vector3? World = null);
+// Occluded: the native camera's ray through Pixel meets something else before World (a tall
+// structure or cliff seen from the native angle), so a press there would land on that instead.
+internal readonly record struct Hit(Surface Surface, Vector2 Pixel, int Slot = 0, Vector3? World = null,
+    bool Occluded = false);
 internal readonly record struct Hand(bool Valid, Vector3 Position, Vector3 Aim, float Trigger, float Grip, float Confirm = 0,
     Quaternion Orientation = default, bool PromptActive = false);
 internal readonly record struct FrameInput(Hand Left, Hand Right, Hit LeftHit, Hit RightHit,
     int? Selected, bool Battle, long Context, int Groups = 0, int SelectionStamp = 0,
     Func<Vector3, Vector2?> Project = null);
+internal static class GroundPixel
+{
+    // Native pixel for a ground point seen at `screen` (x, y, depth). A fresh press must not
+    // land on the game's own screen UI or off screen. A held world drag already owns the mouse,
+    // so it keeps following the hand over native UI and clamps at the screen edge
+    // (Joe 2026-12-15: the trigger selection box stopped growing early).
+    public static Vector2? Of(Vector3 screen, Vector2 size, bool overUi, bool holding)
+    {
+        if (screen.Z <= 0) return null;
+        bool inside = screen.X >= 0 && screen.X < size.X && screen.Y >= 0 && screen.Y < size.Y;
+        if (inside && !overUi) return new(screen.X, screen.Y);
+        if (!holding) return null;
+        return new(Math.Clamp(screen.X, 0, size.X - 1), Math.Clamp(screen.Y, 0, size.Y - 1));
+    }
+
+    // Joe 2026-12-15 session2: 8 of 108 presses landed 1-38 m from the laser because the native
+    // ray met a taller object first. Limit is in game metres; zero turns the check off.
+    public static bool Occluded(Vector3 laser, Vector3? back, float limit) =>
+        limit > 0 && back is Vector3 b && Vector3.Distance(laser, b) > limit;
+}
 internal readonly record struct Cursor(int Owner, Hit Hit, Button Button, int Grips, GroupAction Action = GroupAction.None,
     bool Focus = false, bool Shift = false, bool ToggleGuide = false, bool Pending = false);
 
@@ -344,8 +367,8 @@ internal sealed class ViewFollow
         return true;
     }
 
-    public static bool CanFollow(Cursor cursor, bool placing, bool draggingPanel) =>
-        !placing && !draggingPanel && !cursor.Focus && !cursor.Pending && cursor.Grips == 0 && cursor.Button == Button.Up &&
+    public static bool CanFollow(Cursor cursor, bool placing, bool draggingPanel, bool orderHeld = false) =>
+        !orderHeld && !placing && !draggingPanel && !cursor.Focus && !cursor.Pending && cursor.Grips == 0 && cursor.Button == Button.Up &&
         cursor.Action == GroupAction.None && cursor.Hit.Surface is Surface.None or Surface.World;
 
     public static bool FollowPreview(Cursor cursor, bool placing) =>
@@ -371,7 +394,12 @@ internal static class Battlefield
 internal class PointerRouter
 {
     int retry = -1;
-    int owner = -1, armedHands, triggers, grips;
+    int owner = -1, triggers, grips;
+    internal int ArmedTriggers { get; private set; }
+    internal int ArmedGrips { get; private set; }
+    internal int ArmedPrimary { get; private set; }
+    int armedHands => ArmedTriggers | ArmedGrips | ArmedPrimary;
+    internal bool Dragging => held != Button.Up && dragging;
     long? context;
     Button held;
     Surface captured;
@@ -399,7 +427,7 @@ internal class PointerRouter
         retry = -1;
         held = Button.Up;
         owner = -1;
-        triggers = grips = armedHands = 0;
+        triggers = grips = ArmedTriggers = ArmedGrips = ArmedPrimary = 0;
         primary = pendingTap = 0;
         shifted = false;
         SaveProgress = 0;
@@ -407,7 +435,8 @@ internal class PointerRouter
 
     public Cursor Step(FrameInput f, float press, float release, float motion, int preferred,
         float uiSlop = 0, float worldSlop = 0, Vector2? title = null, bool pageGrips = false,
-        float now = 0, float saveSeconds = .75f, float clickTolerance = 0, float clickSeconds = .25f)
+        float now = 0, float saveSeconds = .75f, float clickTolerance = 0, float clickSeconds = .25f,
+        float orderSlop = 0)
     {
         if (title is Vector2 prompt && !f.Battle)
         {
@@ -419,17 +448,21 @@ internal class PointerRouter
         int before = triggers, oldGrip = grips, priorPrimary = primary;
         void Sample(Hand h, int bit)
         {
-            if (!h.Valid) armedHands &= ~bit;
-            else if (h.Trigger <= release && h.Grip <= release && h.Confirm <= release) armedHands |= bit;
-            bool ready = (armedHands & bit) != 0;
-            int Update(int mask, float value)
+            // Context changes and tracking loss clear every latch. Each control must
+            // return to neutral itself. Resting fingers need not release in unison.
+            int Arm(int mask, float value) => !h.Valid ? mask & ~bit :
+                value <= release ? mask | bit : mask;
+            ArmedTriggers = Arm(ArmedTriggers, h.Trigger);
+            ArmedGrips = Arm(ArmedGrips, h.Grip);
+            ArmedPrimary = Arm(ArmedPrimary, h.Confirm);
+            int Update(int mask, float value, int armed)
             {
                 bool down = (mask & bit) != 0 ? value > release : value >= press;
-                return ready && down ? mask | bit : mask & ~bit;
+                return (armed & bit) != 0 && down ? mask | bit : mask & ~bit;
             }
-            triggers = Update(triggers, h.Trigger);
-            grips = Update(grips, h.Grip);
-            primary = Update(primary, f.Battle ? h.Confirm : 0);
+            triggers = Update(triggers, h.Trigger, ArmedTriggers);
+            grips = Update(grips, h.Grip, ArmedGrips);
+            primary = Update(primary, f.Battle ? h.Confirm : 0, ArmedPrimary);
         }
         Sample(f.Left, 1);
         Sample(f.Right, 2);
@@ -453,7 +486,7 @@ internal class PointerRouter
         if (grips != 0 || oldGrip != 0)
         {
             pendingTap = primary = 0;
-            armedHands &= ~(priorPrimary | (f.Left.Confirm >= press ? 1 : 0) | (f.Right.Confirm >= press ? 2 : 0));
+            ArmedPrimary &= ~(priorPrimary | (f.Left.Confirm >= press ? 1 : 0) | (f.Right.Confirm >= press ? 2 : 0));
             held = Button.Up;
             return new(-1, default, held, grips);
         }
@@ -495,6 +528,9 @@ internal class PointerRouter
             // selection cannot become a drag just because time advanced.
             float slop = held == Button.Up && captured == Surface.World && !orderPress
                 ? heldSlop : Slop(captured);
+            // A/X orders keep a wide threshold: pointer drift while held stays a click at the press
+            // point (Joe 2026-12-15, queued orders drifted 100 px); only a big sweep starts a right drag.
+            if (orderPress && captured == Surface.World) slop = Math.Max(slop, orderSlop);
             heldSlop = slop;
             if (captured == Surface.World) downPixel = Current(downPixel, downWorld);
             if (!dragging && captured != Surface.Hotkey && slop > 0)
@@ -521,7 +557,8 @@ internal class PointerRouter
                 pendingTap = 0;
             }
             else if (triggers == 0 && pressed == 0 && tapSurface is Surface.World or Surface.Ui &&
-                Vector2.Distance(Target(side).Pixel, tapPixel = Current(tapPixel, tapWorld)) > Slop(tapSurface))
+                Vector2.Distance(Target(side).Pixel, tapPixel = Current(tapPixel, tapWorld)) >
+                (tapSurface == Surface.World ? Math.Max(Slop(tapSurface), orderSlop) : Slop(tapSurface)))
             {
                 beginDrag = true;
                 right = pendingTap;
@@ -569,7 +606,9 @@ internal class PointerRouter
             if (!resumed) shifted = (primary & (1 << (1-owner))) != 0;
             if (right != 0 && !chord && !resumed && hit.Surface is Surface.Ui or Surface.World)
                 hit = hit with { Pixel = Current(tapPixel, tapWorld), World = tapWorld };
-            if (hit.Surface == Surface.Blocked)
+            // An occluded world press pans the native camera to the laser point and retries
+            // once, like an off-screen one; the retry goes through whatever it sees then.
+            if (hit.Surface == Surface.Blocked || (hit.Occluded && !resumed))
             {
                 retry = owner;
                 retryOrder = right != 0;

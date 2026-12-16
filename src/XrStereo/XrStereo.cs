@@ -16,7 +16,7 @@ namespace DawnOfWar4Vr.XrStereo;
 // into an offscreen target. A plugin event on Unity's render thread then begins the OpenXR frame,
 // copies each eye into its swapchain image and ends the frame (SubmitMode=RenderEvent, 2026-12-09).
 // SubmitMode=Inline does all of that on the main thread and needs -force-gfx-direct.
-[BepInPlugin(PluginId, "Dawn of War IV XR Stereo", "0.1.0")]
+[BepInPlugin(PluginId, "Dawn of War IV XR Stereo", "0.1.1")]
 public sealed class XrStereoPlugin : BasePlugin
 {
     private const string PluginId = "local.dow4vr.xr-stereo";

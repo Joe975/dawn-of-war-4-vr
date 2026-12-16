@@ -1,5 +1,33 @@
 # Seated tabletop controls
 
+## Orders and input after loading, 17 December 2026
+
+GuardOrderRelease keeps the native camera from following the headset
+until the game has processed the order button release. This keeps a
+head movement from changing the ground under a queued waypoint.
+
+After loading, changing context or regaining tracking, each trigger, grip
+and primary button must cross its own release threshold before it works.
+Resting fingers on the grip no longer blocks a fresh trigger press.
+The transition cancels old input without moving a panel or resetting the view.
+
+The public launcher turns Diagnostics.RecordHands off at startup.
+For local debugging, set RecordHands to true in the live config and
+back to false to stop. Each recording creates a separate file under
+BepInEx/xr-input in the VR copy. It includes hand poses and button
+presses. No audio is recorded. Files grow with play time. Keep these
+files private and save any you need before updating or uninstalling.
+
+Use frame and utc to follow a press. Compare left/right sample (OpenXR
+aim and grip poses, buttons and sticks), world-space beam start/end and
+ground, hit, panel and UI candidate with cursor (routed), output (queued
+mouse event and observed device state) and pixelGround. Check later
+selected/count and orders for the actual game response. The observed
+mouse can lag the request. UI candidates alone cannot prove activation.
+On build 27288060, order targets use Unity x,z (game x, minus map y).
+A null target or missing order readback means unknown. Pan rows show
+why focus was requested. Gate changes may have no hand sample.
+
 ## Local player options, 13 December 2026
 
 Choose controllers with Snap (default) or Smooth before launch. Smooth
@@ -34,13 +62,21 @@ scale. Adjust GuideWidth (zero hides the card) and GuideGap under Hud.
 | Hold B or Y | Recenter without sending Escape. |
 | Click right stick | Pause using the native Pause key on Touch and Index. |
 
-While paused the headset still tracks your view, so you can look around
-and lean. Stick travel, turning, grip movement and two-hand scaling stop.
-Resume and return the controls to neutral before moving again. The pause
-screen uses one continuous panel.
+While the game is paused you can still fly, turn and two-hand scale the
+world, and the dashboard stays where you put it, so you can look around the
+battlefield. The pause menu (Escape) uses one continuous panel.
 
 Standalone right-click happens on release at the press point. Move past the
 drag threshold while held to start a native right drag from that point.
+A/X orders on the battlefield use the larger OrderDragThreshold (0.15 of
+the display height), so a hand drifting during a shift-queued order still
+lands the waypoint where you pressed.
+A held trigger selection box keeps growing until you release, even where
+the game's own screen UI (roster bar, minimap, build menu) or the screen
+edge would have stopped it (DragOverScreenUi).
+If a tall building or cliff hides your laser point from the desktop camera,
+a press pans that camera to the point first so the click lands where you
+aimed (OcclusionLimit, 2 m; zero turns it off).
 The test build shows an orange box when the game's attack rectangle
 is active. Otherwise it shows the gold order line. Trigger selection is
 cyan. On clear terrain tap A/X to move. A right drag there did not move

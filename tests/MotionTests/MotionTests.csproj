@@ -8,6 +8,7 @@
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="../../src/XrStereo/Tabletop.cs" />
+    <Compile Include="../../src/XrStereo/InputTrace.cs" />
     <Compile Include="../../src/XrStereo/InputReadiness.cs" />
     <Compile Include="../../src/XrStereo/LiveConfig.cs" />
     <Compile Include="../../src/XrStereo/GameBuild.cs" />

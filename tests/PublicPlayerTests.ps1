@@ -96,8 +96,16 @@ Assert-True (Test-VrCopyCurrent $copy) 'fresh copy is current'
 Assert-True ((Read-VrCopy $copy).build -eq 1234) 'records the build'
 $beforeSteam = @{}; foreach ($f in Get-ChildItem $root -Recurse -File) { $beforeSteam[$f.FullName] = Get-Sha256 $f.FullName }
 
+$config = "$copy\DawnOfWar4\BepInEx\config"
+Text "$config\local.dow4vr.xr-stereo.dashboard.json" '{"layout":2}'
+Text "$config\local.dow4vr.xr-stereo.cfg" "[Motion]`r`nViewRadius = 14"
+Text "$config\obsolete.cfg" 'other'
 Install-VrCopy $root $copy $zip $fake
 Assert-True (Test-VrCopyCurrent $copy) 'update reinstalls in place'
+Assert-True ((Test-Path "$config\local.dow4vr.xr-stereo.dashboard.json") -and
+    [IO.File]::ReadAllText("$config\local.dow4vr.xr-stereo.dashboard.json") -eq '{"layout":2}') 'update preserves dashboard'
+Assert-True ([IO.File]::ReadAllText("$config\local.dow4vr.xr-stereo.cfg") -eq "[Motion]`r`nViewRadius = 14") 'update preserves mod config'
+Assert-True (!(Test-Path "$config\obsolete.cfg")) 'update only restores mod settings'
 
 Text "$root\DawnOfWar4\GameAssembly.dll" 'game updated'
 Assert-True (!(Test-VrCopyCurrent $copy)) 'a Steam update makes the copy stale'
@@ -119,6 +127,10 @@ Assert-True ($playError -like '*not support*') "real-build check refuses the fix
 $profile = New-PlayerConfig '' Smooth 90 50 @{ OpenXR = @{ LoaderPath = 'C:/SteamVR/bin/win64/openxr_loader.dll' } }
 Assert-True (($profile -split '\r?\n') -contains 'LoaderPath = C:/SteamVR/bin/win64/openxr_loader.dll') 'loader path written to the plugin config'
 Assert-True (($profile -split '\r?\n') -contains 'HeadsetOnly = true') 'motion controls render headset-only'
+foreach ($mode in 'Smooth','Snap','KeyboardMouse') {
+    $profile = New-PlayerConfig "[Diagnostics]`r`nRecordHands = true" $mode 90 50
+    Assert-True (($profile -split '\r?\n') -contains 'RecordHands = false') "controller recording off in $mode"
+}
 
 # Window: steps with the fake library, and defaults.
 $env:DOW4VR_STEAM_PATH = $steam

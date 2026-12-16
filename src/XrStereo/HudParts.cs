@@ -192,6 +192,7 @@ internal sealed partial class HudParts
         dash = dashboard;
         cuts = layout;
         var toLocal = anchor.Inverse();
+        baseHalfWidth = size.X / 2;
         Page = pinnedPage.HasValue ? toLocal.Map(pinnedPage.Value) :
             new HudTile(default, Vector2.One, centre, Vector3.Transform(Vector3.UnitX * size.X / 2, facing),
                 Vector3.Transform(Vector3.UnitY * size.Y / 2, facing));
@@ -245,7 +246,8 @@ internal sealed partial class HudParts
         int picked = -1;
         uv = default;
         length = 0;
-        for (int i = 0; i < Tiles.Length; i++)
+        int count = BackdropHidden && Modular ? Modules : Tiles.Length;
+        for (int i = 0; i < count; i++)
         {
             if (!Tiles[i].Raycast(origin, direction, out var sample, out var distance)
                 || (picked >= 0 && distance >= length) || !acceptsUv(sample)) continue;
@@ -296,9 +298,10 @@ internal sealed partial class HudParts
             suppress = grips != 0;
             return true;
         }
-        if (Modular && Held < Modules && grips == 3 && left.Valid && right.Valid)
+        if (((Modular && Held < Modules) || Held == Whole) && grips == 3 && left.Valid && right.Valid)
         {
-            Resize(Vector3.Distance(left.Position, right.Position));
+            if (Held == Whole) ResizeWhole(Vector3.Distance(left.Position, right.Position));
+            else Resize(Vector3.Distance(left.Position, right.Position));
             lastOrientation = hand.Orientation;
             lastOrigin = origin;
             lastAim = Vector3.Normalize(hand.Aim);
@@ -331,6 +334,33 @@ internal sealed partial class HudParts
         lastAim = aim;
         lastOrigin = origin;
         return true;
+    }
+
+    // Two grips on the whole page or layout (the striped handles) scale everything about the
+    // page centre. Limits are relative to the page's default size (ResizeMin/ResizeMax).
+    // Hidden backdrop areas between dashboard panels must not catch the laser either.
+    public bool BackdropHidden;
+    public float WholeMin = .5f, WholeMax = 2.5f;
+    public float MinSpan = .09f;
+    float baseHalfWidth;
+    void ResizeWhole(float next)
+    {
+        if (!(next >= MinSpan) || !float.IsFinite(next) || !(baseHalfWidth > 0)) { span = 0; return; }
+        if (span > 0)
+        {
+            float current = Page.Right.Length() / baseHalfWidth;
+            float factor = Math.Clamp(current * next / span, WholeMin, WholeMax) / current;
+            var c = Page.Centre;
+            HudTile Grow(HudTile t) => t with { Centre = c + (t.Centre - c) * factor, Right = t.Right * factor, Up = t.Up * factor };
+            Page = Grow(Page);
+            pinnedPage = anchor.Map(Page);
+            for (int i = 0; i < Tiles.Length; i++)
+            {
+                Tiles[i] = Grow(Tiles[i]);
+                if (pinned[i].HasValue) pinned[i] = anchor.Map(Tiles[i]);
+            }
+        }
+        span = next;
     }
 
     public void Cancel()

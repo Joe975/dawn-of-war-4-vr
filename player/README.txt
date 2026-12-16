@@ -16,6 +16,10 @@ WHAT YOU NEED
   with 200 units, 26-28 fps in the biggest late-game battles.
 - About 1 GB free on your system drive, and internet for the first install.
 
+UPDATING FROM 0.1.0
+Quit the game. Extract the new ZIP to a fresh folder and run its DawnOfWar4VR.cmd.
+Click Update, then Play in VR. Your dashboard layout and mod settings carry over.
+
 INSTALL
 1. Extract the ZIP anywhere and double-click DawnOfWar4VR.cmd. Windows may warn you
    because the mod isn't signed: click More info, then Run anyway.
@@ -34,6 +38,8 @@ grip both hands to scale and move the battlefield. Hold B or Y to recenter.
 Camera only: the headset shows the game camera. Play with keyboard and mouse. F8 recenters.
 
 KNOWN ISSUES
+- Aim at open ground for waypoints. A hit on a building can send a unit to a
+  different point on that building.
 - Selecting moving units, and selecting at soldier height, is unreliable.
 - The pointer can't scroll lists, such as the painter's style lists.
 - Large battles run at 26-28 fps. Big battles are slow in the flat game too.
