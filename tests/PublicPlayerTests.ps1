@@ -50,6 +50,8 @@ $fake.readerPatch.output = Hash $patched
 # Shipped pins agree with the plugin's own build table.
 $gameBuild = Get-Content "$PSScriptRoot\..\src\XrStereo\GameBuild.cs" -Raw -ErrorAction SilentlyContinue
 if ($gameBuild) {
+    $pluginSource = Get-Content "$PSScriptRoot\..\src\XrStereo\XrStereo.cs" -Raw
+    Assert-True ($pluginSource.Contains(('[BepInPlugin(PluginId, "Dawn of War IV XR Stereo", "{0}")]' -f $release.version))) 'installer version matches the plugin'
     Assert-True ($gameBuild.Contains($release.games[0].exe) -and $gameBuild.Contains($release.games[0].assembly) -and
         $gameBuild.Contains($release.games[0].metadata)) 'release.json pins match GameBuild.cs'
 }
@@ -110,6 +112,9 @@ Assert-True (!(Test-Path "$config\obsolete.cfg")) 'update only restores mod sett
 Text "$root\DawnOfWar4\GameAssembly.dll" 'game updated'
 Assert-True (!(Test-VrCopyCurrent $copy)) 'a Steam update makes the copy stale'
 Assert-True ((Get-GameBuild $root $fake) -eq 0) 'and the new build is unsupported'
+$prior = Get-Sha256 "$copy\DawnOfWar4\GameAssembly.dll"
+Assert-Throws { Install-VrCopy $root $copy $zip $fake } 'patch between preflight and update is refused'
+Assert-True ((Get-Sha256 "$copy\DawnOfWar4\GameAssembly.dll") -eq $prior) 'refused update leaves installed copy intact'
 Text "$root\DawnOfWar4\GameAssembly.dll" 'fixture DawnOfWar4\GameAssembly.dll'
 $beforeSteam["$root\DawnOfWar4\GameAssembly.dll"] = Get-Sha256 "$root\DawnOfWar4\GameAssembly.dll"
 

@@ -16,7 +16,7 @@ namespace DawnOfWar4Vr.XrStereo;
 // into an offscreen target. A plugin event on Unity's render thread then begins the OpenXR frame,
 // copies each eye into its swapchain image and ends the frame (SubmitMode=RenderEvent, 2026-12-09).
 // SubmitMode=Inline does all of that on the main thread and needs -force-gfx-direct.
-[BepInPlugin(PluginId, "Dawn of War IV XR Stereo", "0.1.1")]
+[BepInPlugin(PluginId, "Dawn of War IV XR Stereo", "0.1.2")]
 public sealed class XrStereoPlugin : BasePlugin
 {
     private const string PluginId = "local.dow4vr.xr-stereo";
@@ -763,7 +763,7 @@ public static unsafe class XrRuntime
         if (!haveCentre) Recenter();
         else if (RecenterRequested())
         {
-            Motion.ResetDashboard();
+            Motion.ShowHomeReset();
             Recenter();
         }
 
@@ -1268,7 +1268,7 @@ public static unsafe class XrRuntime
         centreYawInv = forward.sqrMagnitude > 1e-6f ? Quaternion.Inverse(Quaternion.LookRotation(forward.normalized, Vector3.up)) : Quaternion.identity;
         centrePos = head;
         haveCentre = true;
-        if (!keepTable) Motion.Reset();
+        if (!keepTable) Motion.Reset(preserveLayout: true);
         XrStereoPlugin.L.LogInfo($"Recentred at {head}.");
     }
 

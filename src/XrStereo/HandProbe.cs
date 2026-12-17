@@ -7,7 +7,7 @@ namespace DawnOfWar4Vr.XrStereo;
 // "panel" uses normalized bottom-left HUD coordinates, "world" uses the flat viewport.
 internal sealed class HandProbe
 {
-    internal readonly record struct Pose(Vector2 Target, bool Panel, float Trigger, float Grip, Vector3 Offset, bool Reset = false, bool Confirm = false, Vector2 Stick = default, bool Dock = false, bool Guide = false, bool Pause = false, float Roll = 0);
+    internal readonly record struct Pose(Vector2 Target, bool Panel, float Trigger, float Grip, Vector3 Offset, bool Reset = false, bool Confirm = false, Vector2 Stick = default, bool Dock = false, bool Guide = false, bool Pause = false, float Roll = 0, bool ResetUI = false);
     string consumed;
     Vector2 start, end;
     string action;
@@ -26,9 +26,9 @@ internal sealed class HandProbe
         if (string.IsNullOrWhiteSpace(request)) return false;
         var fields = request.Split(' ', StringSplitOptions.RemoveEmptyEntries);
         if (fields.Length != 6 || fields[0] is not ("panel" or "world") ||
-            fields[1] is not ("hover" or "click" or "drag" or "orderdrag" or "prompt" or "grab" or "spread" or "reset" or "confirm" or "sticks" or "dock" or "roll" or "guide" or "queue" or "pause" or "add" or "adddrag" or "resize" or "twist" or "pull" or "left" or "leftorder" or "army" or "base" or "alert")) return false;
+            fields[1] is not ("hover" or "click" or "drag" or "orderdrag" or "prompt" or "grab" or "spread" or "reset" or "confirm" or "sticks" or "dock" or "roll" or "guide" or "resetui" or "queue" or "pause" or "add" or "adddrag" or "resize" or "twist" or "pull" or "left" or "leftorder" or "army" or "base" or "alert")) return false;
         if (fields[1] is "twist" or "pull" or "adddrag" && fields[0] != "world") return false;
-        if (fields[1] is "guide" or "army" or "base" or "alert" && fields[0] != "panel") return false;
+        if (fields[1] is "guide" or "resetui" or "army" or "base" or "alert" && fields[0] != "panel") return false;
         bool sticks = fields[1] == "sticks";
         bool Coordinate(string text, out float result) =>
             float.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out result)
@@ -89,6 +89,8 @@ internal sealed class HandProbe
         }
         if (Shortcut != 0)
             return (default, new(uv, true, pressed ? 1 : 0, 0, default));
+        if (action == "resetui")
+            return (default, new(uv, true, pressed ? 1 : 0, 0, default, ResetUI:true));
         if (action == "guide")
             return (default, new(uv, true, pressed ? 1 : 0, 0, default, Guide:true));
         if (action == "pause")

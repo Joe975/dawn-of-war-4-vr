@@ -30,6 +30,49 @@ internal sealed class HudOverlay
     public int Groups;
     public bool ShowGroups;
     public bool ShowGuide, GuideOpen;
+    public float ResetProgress, HomeResetUntil;
+    HudTile homeReset;
+    bool holdingHome;
+    public void UpdateReset(float progress, bool pressing)
+    {
+        if (!pressing) holdingHome = false;
+        else if (Time.unscaledTime < HomeResetUntil) holdingHome = true;
+        ResetProgress = progress;
+    }
+    public bool BattleControls;
+    bool ShowReset => BattleControls && Split && Parts.Modular && !GuideOpen && !Motion.Menu &&
+        !Motion.KeyboardMouse && Motion.ResetUISeconds.Value > 0 && Motion.ResetUIWidth.Value > 0;
+    public HudTile ResetTile
+    {
+        get
+        {
+            if (Time.unscaledTime < HomeResetUntil || holdingHome) return homeReset;
+            var guideTab = Guide;
+            float gap = Motion.GuideGap.Value * Zoom;
+            float w = Math.Min(Motion.ResetUIWidth.Value * Zoom, (size.X / 2 - gap) / 2.5f);
+            float x = -size.X / 2 + (ShowGuide ? guideTab.Width + gap : 0) + w / 2;
+            return ResetButton(centre + rotation * new Vector3(x, -size.Y/2-gap-w/8, 0), rotation, w);
+        }
+    }
+
+    static HudTile ResetButton(Vector3 p, Quaternion facing, float width) =>
+        new(default, N2.One, Motion.N(p), Motion.N(facing * Vector3.right * (width/2)),
+            Motion.N(facing * Vector3.up * (width/8)));
+
+    void DrawReset(Cursor cursor)
+    {
+        var tile = ResetTile;
+        var x = Motion.U(tile.Right);
+        var y = Motion.U(tile.Up);
+        var p = Motion.U(tile.Centre);
+        bool hot = cursor.Hit.Surface == Surface.ResetUI;
+        if (hot) Quad(p,x*1.04f,y*1.16f,Gold);
+        Pass(guide);
+        Sprite(p,x,y,DashSprite.Reset(hot,ResetProgress),Color.white);
+        Pass(Texture2D.whiteTexture);
+        if (ResetProgress > 0)
+            Quad(p - y*.86f + x*(ResetProgress-1), x*ResetProgress, y*.11f, Gold);
+    }
     Texture2D guide;
     GuideRect Guide => GuideRect.Place(GuideOpen, Motion.GuideWidth.Value * Zoom,
         Motion.GuideGap.Value * Zoom, size, Bar);
@@ -165,10 +208,11 @@ internal sealed class HudOverlay
     static string LayoutPath => Path.ChangeExtension(XrStereoPlugin.Settings.ConfigFilePath, "dashboard.json");
     string session;
     public void ForgetSession() => session = null;
-    public void ClearLayout()
+    public void ClearLayout(bool simulation)
     {
-        session = null;
-        if (!Motion.SaveHud.Value) return;
+        Parts.Reset();
+        session = Parts.SaveLayout();
+        if (simulation || !Motion.SaveHud.Value) return;
         try { File.Delete(LayoutPath); }
         catch (Exception e) { XrStereoPlugin.L.LogWarning($"Could not clear dashboard: {e.Message}"); }
     }
@@ -200,6 +244,8 @@ internal sealed class HudOverlay
     {
         rotation = facing;
         centre = facing * new Vector3(0, -drop, distance);
+        homeReset = ResetButton(centre + facing * Vector3.down * Motion.ResetUIWidth.Value,
+            facing, Motion.ResetUIWidth.Value);
         size = new N2(width, width * Screen.height / Screen.width);
         Picked[0] = Picked[1] = -1;
         if (Split)
@@ -259,6 +305,8 @@ internal sealed class HudOverlay
 
     public Hit Pick(int hand, Ray ray, out float distance)
     {
+        if (ShowReset && ResetTile.Raycast(Motion.N(ray.origin), Motion.N(ray.direction), out _, out distance))
+            return new(Surface.ResetUI, default);
         Quaternion inverse = Quaternion.Inverse(rotation);
         var local = inverse * (ray.origin - centre);
         var direction = inverse * ray.direction;
@@ -361,6 +409,11 @@ internal sealed class HudOverlay
                 Pass(Texture2D.whiteTexture);
                 Selection.Draw(eye);
             }
+            if (!Motion.Menu && Overheads.ExtraCount > 0)
+            {
+                Pass(Texture2D.whiteTexture);
+                Overheads.DrawExtra();
+            }
             Pass(texture);
             if (!Motion.Menu && Overheads.HasLabels) Overheads.Draw();
             else if (Split)
@@ -371,7 +424,6 @@ internal sealed class HudOverlay
             }
             else Quad(centre, x, y, Color.white, Motion.Menu);
             Pass(Texture2D.whiteTexture);
-            if (!Motion.Menu) Overheads.DrawExtra();
             if (MousePoint is Vector3 mouse)
             {
                 float r = Motion.DotRadius((mouse-eye).magnitude);
@@ -380,7 +432,7 @@ internal sealed class HudOverlay
                 Quad(mouse, right, up, Color.black);
                 Quad(mouse, right*.7f, up*.7f, Color.white);
             }
-            if (ShowGroups || ShowGuide || Handles) LoadDashboard();
+            if (ShowGroups || ShowGuide || Handles || ShowReset) LoadDashboard();
             if (ShowGroups) DrawGroups(cursor);
             if (Handles) Pass(guide);
             if (Handles)
@@ -406,6 +458,7 @@ internal sealed class HudOverlay
                 }
             if (Handles) Pass(Texture2D.whiteTexture);
             if (ShowGuide) DrawGuide(cursor);
+            if (ShowReset) DrawReset(cursor);
             if (AlertPoint is Vector3 alert && Motion.ArrowDistance.Value > 0)
             {
                 var forward = Vector3.ProjectOnPlane(orientation * Vector3.forward, Up).normalized;
@@ -536,6 +589,63 @@ internal sealed class HudOverlay
 
     internal static void Tile(HudTile tile, float alpha=1) =>
         Quad(Motion.U(tile.Centre), Motion.U(tile.Right), Motion.U(tile.Up), new Color(1,1,1,alpha), false, tile.Min, tile.Max);
+
+    internal static void LiveMarker(HudTile tile, Color team, Color tint, float amount, bool point,
+        bool selected, float alpha, bool artwork, int segments)
+    {
+        var p = Motion.U(tile.Centre);
+        var x = Motion.U(tile.Right);
+        var y = Motion.U(tile.Up);
+        var dark = new Color(.025f,.035f,.045f,alpha);
+        team.a = tint.a = alpha;
+        if (!point)
+        {
+            if (!artwork)
+            {
+                // Small squad chevron above the bar when there is no safe icon crop.
+                for (int sign = -1; sign <= 1; sign += 2)
+                {
+                    var centre = p - .35f*y + sign*.19f*x;
+                    var axis = .19f*x - sign*.13f*y;
+                    Quad(centre,axis*1.2f,.14f*y,dark);
+                    Quad(centre,axis,.08f*y,team);
+                }
+            }
+            Marker(tile with { Centre = tile.Centre - 1.2f*tile.Up },team,amount,false,selected,alpha);
+            return;
+        }
+
+        // Owner on the outside, capturing player's progress clockwise from twelve.
+        y = y.normalized*x.magnitude;
+        if (!artwork)
+        {
+            Quad(p,.32f*(x+y),.32f*(y-x),dark);
+            Quad(p,.23f*(x+y),.23f*(y-x),team);
+        }
+        GL.Begin(GL.QUADS);
+        try
+        {
+            void Arc(float inner, float outer, float fraction, Color color)
+            {
+                GL.Color(color);
+                var previous = y;
+                for (int i=1; i<=segments; i++)
+                {
+                    float t = Math.Min(i/(float)segments, fraction);
+                    float angle = t*2*MathF.PI;
+                    var next = MathF.Sin(angle)*x + MathF.Cos(angle)*y;
+                    GL.Vertex(p+previous*inner); GL.Vertex(p+previous*outer);
+                    GL.Vertex(p+next*outer); GL.Vertex(p+next*inner);
+                    if (t >= fraction) break;
+                    previous = next;
+                }
+            }
+            Arc(.66f,1,1,dark);
+            Arc(.87f,.96f,1,team);
+            if (amount > 0) Arc(.69f,.84f,Mathf.Clamp01(amount),tint);
+        }
+        finally { GL.End(); }
+    }
 
     internal static void Marker(HudTile tile, Color tint, float fraction, bool point, bool selected, float alpha)
     {

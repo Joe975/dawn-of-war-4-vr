@@ -13,7 +13,7 @@ Skirmish only. Multiplayer is untested; don't use the mod online.
 
 ### What you need
 
-- Dawn of War IV on Steam, Steam build 27288060 (December 2026). The installer checks the
+- Dawn of War IV on Steam, Steam build 27447005 (December 2026). The installer checks the
   build. After a game update the mod stays off until a mod release supports the new build.
 - A PC VR headset with SteamVR as the OpenXR runtime. Tested on a Valve Index.
 - Index or Quest Touch controllers, or keyboard and mouse with
@@ -25,11 +25,11 @@ Skirmish only. Multiplayer is untested; don't use the mod online.
 
 ### Install and play
 
-**Updating from 0.1.0?** Quit the game, extract the new ZIP to a fresh folder
+**Updating from 0.1.0 or 0.1.1?** Quit the game, extract the new ZIP to a fresh folder
 and run its `DawnOfWar4VR.cmd`. Click **Update**, then **Play in VR**.
 The installer keeps your dashboard layout and mod settings.
 
-1. Download the ZIP from [Releases](../../releases), extract it anywhere and double-click
+1. Download the ZIP from [the latest release](https://github.com/Joe975/dawn-of-war-4-vr/releases/latest), extract it anywhere and double-click
    `DawnOfWar4VR.cmd`. Windows may warn you because the mod isn't signed: click More info,
    then Run anyway.
 2. Work down the five steps in the window. Install downloads BepInEx from its official build
@@ -50,13 +50,18 @@ Motion controls (default): trigger selects, A or X gives orders, sticks move and
 both hands to scale and move the battlefield, hold B or Y to recenter. An in-game panel lists
 the rest.
 
+- Tap between soldiers to select their squad. Drag to draw a box facing you. Include a
+  squad centre or a soldier's feet to select the squad.
+- Recentering keeps your layout. To restore the default panels, point at **RESET UI**
+  beside **VR CONTROLS** and hold the trigger for two seconds. Aim away to cancel.
+
 Camera only: the headset shows the game camera and you play with keyboard and mouse. F8
 recenters.
 
 ### Known issues
 
 - Aim at open ground for waypoints. A hit on a building can send a unit to a different point on that building.
-- Selecting moving units, and selecting at soldier height, is unreliable.
+- Moving squads and uneven ground can affect selection near the edge of the box.
 - The pointer can't scroll lists, such as the painter's style lists.
 - Large battles run at 26-28 fps. Big battles are slow in the flat game too.
 

@@ -2,7 +2,7 @@
 param([string]$Preview)
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.Drawing
-$bitmap = [Drawing.Bitmap]::new(1280,1632)
+$bitmap = [Drawing.Bitmap]::new(1280,1712)
 $g = [Drawing.Graphics]::FromImage($bitmap)
 $g.TextRenderingHint = 'AntiAliasGridFit'
 $g.SmoothingMode = 'AntiAlias'
@@ -133,6 +133,12 @@ try {
         else {
             foreach ($v in 1573,1588,1603) { Paint-Block $color ($x+49) $v 222 8 }
         }
+    }
+    foreach ($i in 0..3) {
+        $x = 320*$i
+        Paint-Plate $x 1632 320 80 ($i -gt 0)
+        $size = if ($i -eq 1) { 30 } else { 39 }
+        Paint-Label (@('RESET UI','HOLD TO RESET','RESETTING','UI RESET')[$i]) $x 1632 320 80 $size 'FFE4AB'
     }
     $bitmap.Save((Join-Path $PSScriptRoot '..\src\XrStereo\ControlGuide.png'), [Drawing.Imaging.ImageFormat]::Png)
     if ($Preview) {

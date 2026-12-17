@@ -16,7 +16,7 @@ internal static partial class Motion
     // A routed mouse request alone never counts as an accepted order.
     static object CurrentOrders(int? selected)
     {
-        if (selected is not int unit || XrStereoPlugin.VerifiedBuild != 27288060) return null;
+        if (selected is not int unit || !GameBuild.SupportsSquads(XrStereoPlugin.VerifiedBuild)) return null;
         try
         {
             var system = KingArt.BattleLib.Battle.OrderSystem;

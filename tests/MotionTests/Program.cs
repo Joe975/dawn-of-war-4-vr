@@ -9,6 +9,25 @@ void Check(bool pass, string message)
     checks++;
 }
 
+// A native miss should only be rescued inside one nearby formation.
+{
+    var tap = new SquadTap(Vector2.Zero, 3);
+    tap.Consider(4, new Vector2[] { new(-2, 0), new(2, 0) });
+    Check(tap.Choice == 4, "tap between two squad members");
+    tap.Consider(3, new Vector2[] { new(-.1f, 0), new(1, 0), new(2, 1) });
+    Check(tap.Choice == 4, "nearest collective centre beats the closest model");
+    tap.Consider(2, new Vector2[] { new(0, -1), new(0, 1) });
+    Check(tap.Choice == 2, "equal centre has a stable tie break");
+    var empty = new SquadTap(Vector2.Zero, 3);
+    empty.Consider(1, new Vector2[] { new(-5, 0), new(5, 0) });
+    empty.Consider(2, new Vector2[] { new(-1, 0), new(-2, 1) });
+    empty.Consider(3, new Vector2[] { new(1, 0) });
+    Check(empty.Choice == null, "scattered, outside and different squads leave empty ground clear");
+    var off = new SquadTap(Vector2.Zero, 0);
+    off.Consider(1, new Vector2[] { new(-1, 0), new(1, 0) });
+    Check(off.Choice == null, "zero disables assistance");
+}
+
 // cg09: a writer holding the config at poll time must not end stereo.
 {
     var path = Path.GetTempFileName();
@@ -40,6 +59,14 @@ Layout<XrHands.Query>(32);
 Layout<XrHands.Value>(40);
 Layout<XrHands.Location>(56);
 
+Check(GameBuild.Identify(GameBuild.Dec18, GameBuild.Dec18Player, GameBuild.Dec18Metadata) == 27447005,
+    "matched 18 December update");
+Check(GameBuild.Identify(GameBuild.Current, GameBuild.CurrentPlayer, GameBuild.Dec18Metadata) == 0 &&
+    GameBuild.Identify(GameBuild.Dec18, GameBuild.Dec18Player, GameBuild.CurrentMetadata) == 0 &&
+    GameBuild.Identify(GameBuild.Previous, GameBuild.PreviousPlayer, GameBuild.Dec18Metadata) == 0,
+    "refuse mixed December copies");
+Check(GameBuild.SupportsSquads(27447005) && GameBuild.SupportsSquads(27288060) &&
+    !GameBuild.SupportsSquads(0) && !GameBuild.SupportsSquads(27209568), "squad API available only on verified builds");
 Check(GameBuild.Identify(GameBuild.Current, GameBuild.CurrentPlayer, GameBuild.CurrentMetadata) == 27288060, "matched update");
 Check(GameBuild.Identify(GameBuild.Previous, GameBuild.PreviousPlayer, GameBuild.CurrentMetadata) == 0, "mixed old copy and new metadata");
 Check(GameBuild.Identify(GameBuild.Current, GameBuild.PreviousPlayer, GameBuild.CurrentMetadata) == 0, "wrong player");
@@ -147,7 +174,7 @@ Check(Step() is { Button:Button.Order, Owner:0 }, "left hand right click");
 Step();
 Step(modifier:1);
 Check(Step(1,modifier:1) is { Button:Button.Select, Shift:true } &&
-    Step(1,drag:true).Shift && !Step().Shift, "modifier locked to drag only");
+    Step(1,drag:true).Shift && Step() is { Shift:false, WorldTap:null }, "modifier locked to drag only");
 Step(primary:1);
 Check(Step(1,primary:1).Button == Button.Select && Step().Button == Button.Up &&
     Step().Button == Button.Up, "same-hand trigger wins without trailing tap");
@@ -190,6 +217,26 @@ Check(Step(1, selection:null).Button == Button.Select, "losing selection disarms
 Step();
 Check(Step(.65f).Button == Button.Select, "exact activation threshold");
 Check(Step(.35f).Button == Button.Up, "exact release threshold");
+
+// UI reset must consume the gesture even when abandoned.
+{
+    var uiReset = new PointerRouter();
+    Cursor HoldUI(float now, float pressure=1, Surface target=Surface.ResetUI, bool valid=true) =>
+        uiReset.Step(new(default,new(valid,default,Vector3.UnitZ,pressure,0),default,
+            new(target,default),null,true,7),.65f,.35f,.01f,1,now:now,resetSeconds:2);
+    HoldUI(0,0);
+    Check(HoldUI(1).Button==Button.Guide, "reset button consumes press without selecting");
+    Check(!HoldUI(2).ResetUI && uiReset.ResetProgress == .5f, "visible reset progress");
+    Check(!HoldUI(2.9f,0).ResetUI && uiReset.ResetProgress == 0, "early release cancels reset");
+    HoldUI(3);
+    Check(HoldUI(4,target:Surface.World).Button == Button.Up && !HoldUI(6).ResetUI, "leaving reset cancels");
+    HoldUI(7,0);
+    HoldUI(8);
+    Check(!HoldUI(10,valid:false).ResetUI && !HoldUI(11).ResetUI, "tracking loss cancels reset");
+    HoldUI(12,0);
+    HoldUI(13);
+    Check(HoldUI(15).ResetUI && !HoldUI(16).ResetUI && !HoldUI(17,0).ToggleGuide, "complete exactly once");
+}
 
 // A hotkey press only commits on release over the same slot.
 var bar = new GroupBar(.09f, .014f, .49f);
@@ -546,6 +593,15 @@ Check(!ViewFollow.CanFollow(releaseWorld,false,false,orderHeld:true) &&
     !ViewFollow.CanFollow(viewing,false,false,orderHeld:true),"wait for native order release before following head");
 Check(ViewFollow.CanFollow(releaseWorld,false,false,orderHeld:false),
     "resume head follow as soon as native order released");
+// Headset frames 40693 and 45051. The mouse-up was queued but Unity
+// still saw left down. Head follow moved the target before selection.
+var tapRelease = releaseWorld with { WorldTap = new Vector3(356.3f,2.2f,185.2f) };
+Check(!ViewFollow.CanFollow(tapRelease,false,false,selectHeld:true),
+    "wait for native trigger release before following head");
+Check(!ViewFollow.CanFollow(releaseWorld,false,false,selectHeld:true) &&
+    !ViewFollow.CanFollow(viewing,false,false,selectHeld:true), "protect box release and lost hover");
+Check(ViewFollow.CanFollow(tapRelease,false,false,selectHeld:false),
+    "resume head follow on the first frame Unity sees trigger up");
 Check(ViewFollow.CanFollow(viewing,false,false) && !ViewFollow.CanFollow(viewing,true,false) &&
     !ViewFollow.CanFollow(viewing with { Button=Button.Select },false,false) &&
     !ViewFollow.CanFollow(viewing with { Hit=new(Surface.Ui,default) },false,false),"no camera chase during placement, drag or UI");
@@ -766,10 +822,39 @@ foreach (int rate in new[] { 15, 30, 60 })
 var gestures = new PointerRouter();
 Cursor Aim(float x, float trigger=0, float confirm=0, Surface hit=Surface.World, bool valid=true, float time=0) =>
     gestures.Step(new(default,new(valid,default,Vector3.UnitZ,trigger,0,confirm),default,
-        new(hit,new(x,500)),null,true,71),.65f,.35f,.01f,1,86,17,now:time,clickTolerance:.04f*1440);
+        new(hit,new(x,500),World:new(x,0,20)),null,true,71),.65f,.35f,.01f,1,86,17,now:time,clickTolerance:.04f*1440);
 Aim(100);
 Aim(100,1);
 Check(Aim(149,1,time:.12f).Hit.Pixel.X == 100 && Aim(137,time:.16f).Hit.Pixel.X == 100, "short trigger wobble stays a click");
+Aim(100,1);
+Check(Aim(130).WorldTap == new Vector3(100,0,20) && Aim(130).WorldTap == null,
+    "only the trigger release offers the original ground point once");
+Aim(100,1);
+Check(Aim(220,1).DragStart == new Vector3(100,0,20), "use actual trigger-down world point");
+Check(Aim(100) is { WorldTap:null, DragStart: not null } && Aim(100).DragStart == null,
+    "drag back to start never assists and releases only once");
+Aim(100,1);
+Aim(220,1);
+Check(Aim(220,valid:false).DragStart == null, "tracking loss cannot commit a head box");
+Aim(100);
+Aim(100,1);
+Check(Aim(100,valid:false).WorldTap == null, "tracking loss cancels assist");
+Aim(100);
+Aim(100,1,hit:Surface.Ui);
+Check(Aim(100,hit:Surface.Ui).WorldTap == null, "panel click never assists");
+Aim(100,confirm:1);
+Aim(100);
+Check(Aim(100).WorldTap == null, "order release never assists");
+{
+    var chord = new PointerRouter();
+    Cursor Modified(float trigger, float shift) =>
+        chord.Step(new(new(true,default,Vector3.UnitZ,0,0,shift),
+            new(true,default,Vector3.UnitZ,trigger,0),default,
+            new(Surface.World,new(100,500),World:Vector3.One),null,true,71),.65f,.35f,.01f,1,86,17);
+    Modified(0,0);
+    Modified(0,1);
+    Check(Modified(1,1).Shift && Modified(0,0).WorldTap == null, "shift click never assists");
+}
 // The first frame beyond the short-tap window can be the release itself.
 // No held frame crossed the threshold. A stationary release must not move the click.
 foreach (var hz in new[] { 15, 30, 60 })
@@ -783,7 +868,7 @@ foreach (var hz in new[] { 15, 30, 60 })
     Check(Aim(130,time:(float)upFrame/hz) is { Button:Button.Up, Hit.Pixel.X:100 },
         $"release threshold must not displace a tap at {hz} Hz");
     Aim(100,1,time:1);
-    Check(Aim(180,time:1.3f).Hit.Pixel.X==180, $"large motion on release still drags at {hz} Hz");
+    Check(Aim(180,time:1.3f) is { Hit.Pixel.X:180, WorldTap:null }, $"large motion on release still drags at {hz} Hz");
 }
 Aim(100,1);
 Check(Aim(130,1,time:.6f).Hit.Pixel.X == 130, "fine drag after settling");

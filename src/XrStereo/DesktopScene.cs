@@ -46,10 +46,10 @@ internal static class DesktopScene
     public static void Bind(ConfigFile config)
     {
         headset = config.Bind("Performance", "HeadsetOnly", false,
-            "Experimental SteamVR option for motion controls in battle. Use the compositor flip and skip the monitor battlefield draw. " +
+            "Experimental SteamVR option for motion controls in battle. Use the compositor flip and keep an empty monitor pass for stable terrain shading. " +
             "The monitor no longer shows the battle. Menus and eye resolution are unchanged. Disable to restore the configured transfer and monitor view.");
         skip = config.Bind("Diagnostics", "DesktopSkip", false,
-            "Battle test. Leave the RTS camera enabled but omit it from the desktop render batch. Requires another screen camera. The monitor loses its battlefield view.");
+            "Battle test. Leave the RTS camera enabled but omit it from the desktop render batch. Requires another screen camera. Can cause terrain flashes on selection, including in HeadsetOnly mode.");
         bare = config.Bind("Diagnostics", "DesktopBare", false,
             "Battle test. Omit desktop meshes, sky, volume layers and AA only during the monitor render. Keeps native picking and HUD.");
         hudOnly = config.Bind("Performance", "DesktopHudOnly", false,
@@ -121,7 +121,7 @@ internal static class DesktopScene
                 var camera = __1[i];
                 if (camera == null || camera != armed || camera.targetTexture != null) continue;
                 armed = null;
-                if (skip.Value || HeadsetOnly)
+                if (skip.Value)
                 {
                     // Keep screen draws for UGUI. Restore the original list before
                     // HudOverlay.AfterRender looks up the native camera for picking.
@@ -141,7 +141,10 @@ internal static class DesktopScene
                     return;
                 }
                 __state = new Draw { Camera = camera, Mask = camera.cullingMask };
-                if (bare.Value && camera.GetComponent<HDAdditionalCameraData>() is { } hd)
+                // Omitting the RTS pass makes ground shading jump in both eyes
+                // on selection. Keep its place in the batch without drawing the
+                // battlefield a third time. DesktopSkip remains the A/B control.
+                if ((HeadsetOnly || bare.Value) && camera.GetComponent<HDAdditionalCameraData>() is { } hd)
                 {
                     __state.Clear = hd.clearColorMode;
                     __state.Aa = hd.antialiasing;

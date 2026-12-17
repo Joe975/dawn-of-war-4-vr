@@ -2,7 +2,7 @@ using System.Numerics;
 
 namespace DawnOfWar4Vr.XrStereo;
 
-internal enum Surface { None, World, Ui, Hotkey, Blocked, Guide }
+internal enum Surface { None, World, Ui, Hotkey, Blocked, Guide, ResetUI }
 internal enum Button { Up, Select, Order, Hotkey, Guide }
 internal enum GroupAction { None, Save, Recall, Army, Base, Alert }
 // World is the ground point under a world hit. Pixels belong to the native camera
@@ -37,7 +37,8 @@ internal static class GroundPixel
         limit > 0 && back is Vector3 b && Vector3.Distance(laser, b) > limit;
 }
 internal readonly record struct Cursor(int Owner, Hit Hit, Button Button, int Grips, GroupAction Action = GroupAction.None,
-    bool Focus = false, bool Shift = false, bool ToggleGuide = false, bool Pending = false);
+    bool Focus = false, bool Shift = false, bool ToggleGuide = false, bool Pending = false, Vector3? WorldTap = null, bool ResetUI = false,
+    Vector3? DragStart = null);
 
 internal readonly record struct GuideRect(float Width, float Bottom, bool Open, float X = 0)
 {
@@ -49,7 +50,8 @@ internal readonly record struct GuideRect(float Width, float Bottom, bool Open, 
     {
         if (open) return new(width, bar.Height + bar.Size / 2 + gap, true);
         // Leave the world ray clear above groups and the centre grip tab accessible.
-        float tab = Math.Min(width / 4, size.X / 3);
+        // Share the left side with Reset UI, keeping the central grip clear.
+        float tab = Math.Min(width / 4, (size.X / 2 - gap) / 2.5f);
         return new(tab, -size.Y / 2 - gap - tab / 4, false, (tab - size.X) / 2);
     }
 }
@@ -367,8 +369,10 @@ internal sealed class ViewFollow
         return true;
     }
 
-    public static bool CanFollow(Cursor cursor, bool placing, bool draggingPanel, bool orderHeld = false) =>
-        !orderHeld && !placing && !draggingPanel && !cursor.Focus && !cursor.Pending && cursor.Grips == 0 && cursor.Button == Button.Up &&
+    public static bool CanFollow(Cursor cursor, bool placing, bool draggingPanel,
+        bool orderHeld = false, bool selectHeld = false) =>
+        !orderHeld && !selectHeld && !placing && !draggingPanel && !cursor.Focus && !cursor.Pending &&
+        cursor.Grips == 0 && cursor.Button == Button.Up &&
         cursor.Action == GroupAction.None && cursor.Hit.Surface is Surface.None or Surface.World;
 
     public static bool FollowPreview(Cursor cursor, bool placing) =>
@@ -389,6 +393,52 @@ internal static class Battlefield
 
     public static bool Playable(float y, float distance, float height, float reach) =>
         MathF.Abs(y) <= height && distance <= reach;
+}
+
+internal struct SquadTap
+{
+    readonly Vector2 point;
+    readonly float radiusSquared;
+    float best;
+    public int? Choice { get; private set; }
+
+    public SquadTap(Vector2 point, float radius)
+    {
+        this.point = point;
+        radiusSquared = float.IsFinite(radius) && radius > 0 ? radius * radius : 0;
+        best = float.PositiveInfinity;
+        Choice = null;
+    }
+
+    // A pair must bracket the tap (angle >= 90 degrees) and both be nearby.
+    // This fills local gaps without spanning the empty space out to a straggler.
+    public void Consider(int id, IReadOnlyList<Vector2> members)
+    {
+        if (radiusSquared == 0 || members.Count < 2) return;
+        bool inside = false;
+        Vector2 sum = default;
+        for (int i = 0; i < members.Count; i++)
+        {
+            var a = members[i] - point;
+            sum += a;
+            if (inside || a.LengthSquared() > radiusSquared) continue;
+            for (int j = 0; j < i; j++)
+            {
+                var b = members[j] - point;
+                if (b.LengthSquared() <= radiusSquared && Vector2.Dot(a, b) <= 0)
+                {
+                    inside = true;
+                    break;
+                }
+            }
+        }
+        float distance = (sum / members.Count).LengthSquared();
+        if (inside && (distance < best || (distance == best && id < Choice)))
+        {
+            best = distance;
+            Choice = id;
+        }
+    }
 }
 
 internal class PointerRouter
@@ -418,6 +468,8 @@ internal class PointerRouter
     GroupAction pending;
     int capturedStamp;
     float pressedAt;
+    bool resetSent;
+    public float ResetProgress { get; private set; }
     public float SaveProgress { get; private set; }
     Vector3 lastLeft, lastRight;
 
@@ -430,13 +482,13 @@ internal class PointerRouter
         triggers = grips = ArmedTriggers = ArmedGrips = ArmedPrimary = 0;
         primary = pendingTap = 0;
         shifted = false;
-        SaveProgress = 0;
+        SaveProgress = ResetProgress = 0;
     }
 
     public Cursor Step(FrameInput f, float press, float release, float motion, int preferred,
         float uiSlop = 0, float worldSlop = 0, Vector2? title = null, bool pageGrips = false,
         float now = 0, float saveSeconds = .75f, float clickTolerance = 0, float clickSeconds = .25f,
-        float orderSlop = 0)
+        float orderSlop = 0, float resetSeconds = 2)
     {
         if (title is Vector2 prompt && !f.Battle)
         {
@@ -468,7 +520,7 @@ internal class PointerRouter
         Sample(f.Right, 2);
         int down = triggers & ~before;
         if (!f.Battle && !pageGrips) grips = 0;
-        SaveProgress = 0;
+        SaveProgress = ResetProgress = 0;
 
         float dl = Vector3.Distance(f.Left.Aim, lastLeft), dr = Vector3.Distance(f.Right.Aim, lastRight);
         lastLeft = f.Left.Aim;
@@ -505,6 +557,18 @@ internal class PointerRouter
             }
             if (held == Button.Hotkey && slot is >= 1 and <= GroupBar.Count && f.Selected.HasValue && saveSeconds > 0)
                 SaveProgress = Math.Clamp((now - pressedAt) / saveSeconds, 0, 1);
+            if (captured == Surface.ResetUI)
+            {
+                if ((triggers & (1 << owner)) == 0)
+                {
+                    held = Button.Up;
+                    return new(owner, Target(owner), held, 0);
+                }
+                if (resetSeconds > 0) ResetProgress = Math.Clamp((now - pressedAt) / resetSeconds, 0, 1);
+                bool fire = ResetProgress >= 1 && !resetSent;
+                resetSent |= fire;
+                return new(owner, Target(owner), held, 0, ResetUI: fire);
+            }
             bool orderPress = held == Button.Order;
             if (((orderPress ? primary : triggers) & (1 << owner)) == 0)
             {
@@ -539,7 +603,11 @@ internal class PointerRouter
                 if (!dragging) current = current with { Pixel = downPixel, World = downWorld };
             }
             if (captured == Surface.World) lastWorld = current.Pixel;
-            return new(owner, current, held, 0, Shift: shifted && held != Button.Up);
+            return new(owner, current, held, 0, Shift: shifted && held != Button.Up,
+                DragStart: !orderPress && dragging && captured == Surface.World ? downWorld : null,
+                WorldTap: held == Button.Up && !orderPress && !shifted && !dragging &&
+                    captured == Surface.World && slop > 0 && Target(owner).Surface == Surface.World &&
+                    !current.Occluded ? downWorld : null);
         }
         // Defer A/X until release or intentional motion so the other hand
         // can still claim it as Shift without sending a stray order.
@@ -621,11 +689,15 @@ internal class PointerRouter
             pressedAt = now;
             heldSlop = Slop(captured);
             dragging = beginDrag;
-            if (captured is Surface.Guide or Surface.Hotkey)
+            if (captured is Surface.Guide or Surface.ResetUI or Surface.Hotkey)
                 shifted = false;
-            if (right != 0 && captured is (Surface.Guide or Surface.Hotkey))
+            if (right != 0 && captured is (Surface.Guide or Surface.ResetUI or Surface.Hotkey))
                 return new(owner, hit, Button.Up, 0);
-            if (captured == Surface.Guide) held = Button.Guide;
+            if (captured is Surface.Guide or Surface.ResetUI)
+            {
+                resetSent = false;
+                held = Button.Guide;
+            }
             else if (captured == Surface.Hotkey)
             {
                 slot = hit.Slot;

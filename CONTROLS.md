@@ -1,10 +1,12 @@
 # Seated tabletop controls
 
-## Orders and input after loading, 17 December 2026
+## Trigger selection, orders and input after loading, 17 December 2026
 
-GuardOrderRelease keeps the native camera from following the headset
-until the game has processed the order button release. This keeps a
-head movement from changing the ground under a queued waypoint.
+Turning your head as you release the trigger should keep the same unit,
+building or selection box under the pointer. GuardSelectionRelease holds
+automatic camera follow until the game sees the left mouse button up.
+GuardOrderRelease does the same for the right button on A/X orders.
+Both default on. Follow can resume as soon as the release is observed.
 
 After loading, changing context or regaining tracking, each trigger, grip
 and primary button must cross its own release threshold before it works.
@@ -66,6 +68,11 @@ While the game is paused you can still fly, turn and two-hand scale the
 world, and the dashboard stays where you put it, so you can look around the
 battlefield. The pause menu (Escape) uses one continuous panel.
 
+On a plain trigger tap between squadmates, a direct hit still wins.
+If the game picks nothing, the nearest of your squads surrounding the
+tap wins. Empty ground still clears the selection. This leaves box drags,
+Shift, commands and placement alone.
+
 Standalone right-click happens on release at the press point. Move past the
 drag threshold while held to start a native right drag from that point.
 A/X orders on the battlefield use the larger OrderDragThreshold (0.15 of
@@ -116,6 +123,24 @@ the controls to neutral. The title, map and battle accepted scripted
 first presses without a panel move. That does not validate physical
 controller sync. For native outcomes and evidence see
 docs/CHILL_GRAVE_2026-12-13.md.
+
+### Squad taps, 17 December 2026
+
+The router keeps the initial ground point of a plain world click. On the
+frame after mouse-up, check for an empty native selection and no hovered
+target in the same battle. Use the local battle slot's active, selectable,
+visible, ungarrisoned units. Two living members of one unit must each be
+within Motion.SquadTapRadius (3 game metres, zero disables) and form an
+angle of at least 90 degrees at the tap. Rank by distance to the mean of
+all living member positions. Equal distances use the lower entity ID.
+Call SelectEntity once and verify the resulting MainSelection and count.
+
+In solo Skirmish at pitch -41, select the starting squad and send
+`world confirm .49 .57 .49 .57`. Once settled, compare a cleared selection
+and `world click .528 .552 .528 .552` at radius 0 and 3. Member spacing
+can change between runs. Check the probe log for a native miss and nearby
+members, then verify the selected ID, count and subsequent clear.
+Also test `world left`, a direct hit, drag, Shift and A/X.
 
 ### Solo match driver, 13 December 2026
 
@@ -210,21 +235,44 @@ keeps the separate MenuScale setting. Pause uses one continuous page.
   The panels remain independently movable. SnapRange sets the capture
   radius in metres. Zero disables snapping. PanelGap sets the spacing.
 - Layouts save on release beside the plugin config as
-  `local.dow4vr.xr-stereo.dashboard.json`. **Hold B/Y or press F8 in battle**
-  to clear the saved layout and recenter. Recentring in setup preserves it.
+  `local.dow4vr.xr-stereo.dashboard.json`. **Hold B/Y or press F8** to
+  recenter the table. Your dashboard layout stays saved.
+- To restore the default dashboard in battle, aim at **RESET UI** beside
+  **VR CONTROLS** and hold the trigger until the gold bar fills (2 seconds).
+  Release early or aim away to cancel. If the roster is out of reach,
+  recenter to bring the button to your home position for 12 seconds.
+  ResetUISeconds, ResetHomeSeconds and ResetUIWidth are under Hud.
   RememberLayout=false skips disk saves and restores. WorldHud=false keeps
   parked panels at a fixed physical size. WorldHud=true attaches them to
   the battlefield during play. Saves always use seated coordinates.
 
 The native 16:9 HUD supplies the controls. The laser maps each panel back
-to the original game pixels. FollowTips moves a detected overlay tooltip
-beside the hovered button. The Chapel Barracks tooltip stays in its
-native position above the button on the command card. When the game
-draws a wide tip across the left edge of that card, the adjoining strip
-follows the card during hover. CardTipLeft and CardTipBottom set its
-limits. Other popups and alerts can cross seams. Under Hud, tune MapRight, MapTop,
+to the original game pixels. With FollowTips on, construction and production
+tooltips follow the command panel, including the parts that extend above it
+or to its left. The mod measures the game's visible tooltip frame on each
+stereo pair and keeps its position relative to the buttons as you move,
+turn or resize the panel. Other detected overlay tips appear beside the laser.
+If neither lookup succeeds, CardTipLeft and CardTipBottom set the limits
+of a fallback strip to the left of the commands. Other popups and alerts
+can still cross seams. Under Hud, tune MapRight, MapTop,
 HeaderBottom, ResourceRight, StripTop, CardLeft and CardTop. Dashboard=false
 restores the previous detachable page. MovableHud=false keeps one fixed page.
+
+### Head-facing trigger selection, 18 December 2026
+
+Hold a trigger on the ground and drag. The first corner stays on the
+press point and the opposite corner follows the laser. The edges line
+up across and up in the view from your head toward the laser. Enclose
+a squad centre or a living member's feet to select the squad. Hold the
+opposite A/X when starting to add to the current group. Attack drags
+and taps keep their existing controls.
+
+The game still recognises the drag. On release, compare its selected
+IDs to visible, selectable player squads projected into the last box
+shown in both eyes. Member tests use the squad's floor height. Steep
+slopes within a formation can affect a close edge. An invalid view or
+unavailable squad service leaves the native behaviour in place.
+Set Hud.HeadFacingSelection=false to compare with the old box.
 
 ### World labels and box selection
 
@@ -245,10 +293,21 @@ LabelPeripheralAlpha (0.42). Selected tags stay at full size.
 LabelCone zero keeps the original appearance. Both eyes share the
 same directions and world anchors. This uses head orientation.
 
-ExtendedLabels separately tests a health strip or resource diamond
-when the native image cannot be cropped safely. It requires an active
-overhead model, a positive visibility check and a clear fog flag.
-The mod cannot restore missing models. Both options default off.
+### Live squad and point labels, 17 December 2026
+
+The player profile enables ExtendedLabels. With LiveLabels on (default),
+visible squads get a team-coloured health bar even when the flat view
+loses the icon. A chevron stands in for missing art. The outer ring
+shows point ownership. The inner arc shows your capture progress, or
+another player's progress when the game displays it. Idle points without
+icons use smaller rings. Selection and active captures stay prominent.
+
+Both eyes use the same current game positions. LabelMinDetail and
+LabelMinAlpha limit fading at the edges. SquadLift and PointLift set
+fallback heights. IdleRingSize, PointArtSize and RingSegments control
+ring detail. The player profile uses 16 segments. LiveLabels=false restores the old ExtendedLabels fallback,
+which requires a visible overhead model. All options are under Hud.
+
 For a scripted grab, panel roll .102 .105 .302 .105 holds the minimap
 ray fixed and rotates the wrist 36 degrees. Compare mapUp before and
 after release. Use attackDragging, attackBox and attackCandidates in

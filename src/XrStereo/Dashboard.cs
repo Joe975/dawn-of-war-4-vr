@@ -7,10 +7,12 @@ namespace DawnOfWar4Vr.XrStereo;
 // to Unity UVs at texel centres so adjacent sprites never bleed in.
 internal readonly record struct DashSprite(int X, int Y, int Width, int Height)
 {
-    public Vector2 Min => new((X+.5f)/1280, 1-(Y+Height-.5f)/1632);
-    public Vector2 Max => new((X+Width-.5f)/1280, 1-(Y+.5f)/1632);
+    public Vector2 Min => new((X+.5f)/1280, 1-(Y+Height-.5f)/1712);
+    public Vector2 Max => new((X+Width-.5f)/1280, 1-(Y+.5f)/1712);
     public static DashSprite Guide(bool open) => open ? new(0,0,1280,960) : Button(0);
     public static DashSprite Shortcut(int id) => Button(1+id-GroupBar.Army);
+    public static DashSprite Reset(bool hot, float progress) =>
+        new((progress >= 1 ? 3 : progress > 0 ? 2 : hot ? 1 : 0)*320,1632,320,80);
     static DashSprite Button(int index) => new(index*320,960,320,80);
     public static DashSprite Slot(int id, bool portrait) => new((id-1)*256,portrait ? 1296 : 1040,256,256);
     public static DashSprite Grip(bool page, bool hot) => new((page ? 640 : 0)+(hot ? 320 : 0),1552,320,80);
@@ -128,6 +130,19 @@ internal sealed partial class HudParts
         var up = Vector3.Normalize(t.Up) * (metres.Y/2);
         return new(default, Vector2.One, t.Centre - t.Up - up,
             Vector3.Normalize(t.Right) * Math.Min(t.Right.Length(), metres.X/2), up);
+    }
+
+    public bool OnCommandCard(Vector2 target) => Modular && Tiles[Commands].Contains(target);
+
+    // Use the command card's transform for the entire native tooltip,
+    // including pixels that would otherwise stay on another panel.
+    public HudTile? CommandTooltip(Vector2 target, Vector2 min, Vector2 max)
+    {
+        min = Vector2.Max(min, Vector2.Zero);
+        max = Vector2.Min(max, Vector2.One);
+        if (!OnCommandCard(target) || !(min.X < max.X && min.Y < max.Y) ||
+            HudTile.Inside(target, min, max)) return null;
+        return Tiles[Commands].Crop(min, max);
     }
 
     // The Skirmish UI also paints squad and production tips directly to

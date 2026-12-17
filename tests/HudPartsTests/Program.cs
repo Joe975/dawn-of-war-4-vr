@@ -15,17 +15,19 @@ foreach (bool portrait in new[] { false, true })
     for (int i = 1; i <= GroupBar.Count; i++) sprites.Add(DashSprite.Slot(i,portrait));
 foreach (bool page in new[] { false, true })
     foreach (bool hot in new[] { false, true }) sprites.Add(DashSprite.Grip(page,hot));
+sprites.AddRange(new[]{ DashSprite.Reset(false,0), DashSprite.Reset(true,0),
+    DashSprite.Reset(true,.5f), DashSprite.Reset(true,1) });
 int atlasOffset = 0;
 foreach (var sprite in sprites)
 {
     Assert(sprite.Y * 1280 + sprite.X == atlasOffset, "ordered dashboard sprite");
     Assert(sprite.Min.X > 0 && sprite.Min.Y > 0 && sprite.Max.X < 1 && sprite.Max.Y < 1 &&
         sprite.Min.X < sprite.Max.X && sprite.Min.Y < sprite.Max.Y, "inset sprite UV");
-    Assert(Math.Abs(sprite.Min.Y*1632 - (1632-sprite.Y-sprite.Height+.5f)) < .001f, "bottom-up sprite");
+    Assert(Math.Abs(sprite.Min.Y*1712 - (1712-sprite.Y-sprite.Height+.5f)) < .001f, "bottom-up sprite");
     atlasOffset += sprite.Width;
     if (atlasOffset % 1280 == 0) atlasOffset += (sprite.Height-1)*1280;
 }
-Assert(atlasOffset == 1280*1632, "full dashboard atlas");
+Assert(atlasOffset == 1280*1712, "full dashboard atlas");
 
 var parts = new HudParts();
 var table = new Table();
@@ -207,6 +209,33 @@ TestBadge(new(136,108,30,.10f),new(1285,1066),new(45,19));
 TestBadge(new(152,176,36,.115f),new(1267,833),new(58,25));
 TestBadge(new(152,176,36,.115f),new(1290,822),new(58,25));
 var drag = new Cursor(1,new(Surface.World,new(1024,878)),Button.Select,0);
+// Project the four corners from the cyclopean eye, not the desktop camera.
+{
+    var eyeBox = new Vector3(3,7,-2);
+    var pointer = new Vector3(8,0,11);
+    var startBox = new Vector3(-2,2,5);
+    var axis = Vector3.Normalize(pointer-eyeBox);
+    var wristUp = Vector3.Normalize(new Vector3(.3f,1,0));
+    var horizontal = Vector3.Normalize(Vector3.Cross(wristUp,axis));
+    var vertical = Vector3.Cross(axis,horizontal);
+    Vector2 ViewBox(Vector3 p)
+    {
+        var v = p-eyeBox;
+        return new Vector2(Vector3.Dot(v,horizontal),Vector3.Dot(v,vertical))/Vector3.Dot(v,axis);
+    }
+    Assert(HeadBox.TryCreate(eyeBox,wristUp,startBox,pointer,out var box), "oblique drag");
+    var a = ViewBox(startBox);
+    Assert(box.Start == startBox && box.End == pointer, "both terrain anchors are exact");
+    Assert(Vector2.Distance(ViewBox(box.Across),new(0,a.Y)) < 1e-5f &&
+        Vector2.Distance(ViewBox(box.Along),new(a.X,0)) < 1e-5f, "both other corners are square in head space");
+    Assert(box.Contains((pointer+startBox)/2) && box.Contains(startBox) && box.Contains(pointer) &&
+        box.Contains(eyeBox + 3*((pointer+startBox)/2-eyeBox)), "same rays select at any depth");
+    Assert(!box.Contains(eyeBox-axis) && !box.Contains(eyeBox+axis-horizontal*a.X), "exclude rear and outside");
+    Assert(!HeadBox.TryCreate(eyeBox,wristUp,eyeBox-axis,pointer,out _) &&
+        !HeadBox.TryCreate(eyeBox,wristUp,startBox,eyeBox,out _) &&
+        !HeadBox.TryCreate(eyeBox,axis,startBox,pointer,out _) &&
+        !HeadBox.TryCreate(eyeBox,wristUp,new(float.NaN,1,1),pointer,out _), "invalid geometry falls back");
+}
 Assert(DragOutline.Requested(drag,true) && !DragOutline.Requested(drag,false) &&
     !DragOutline.Requested(drag with { Button=Button.Up },true) &&
     DragOutline.Requested(drag with { Button=Button.Order },true) &&
@@ -265,6 +294,46 @@ Assert(!DragOutline.Plane(centre,Vector3.UnitZ,0,50,out _) &&
         Assert(sideTip.Value.Contains(uv),"measured tooltip reaches command extension");
         Near(sideTip.Value.PointAt(uv),card.PointAt(uv),"wide tip continues on command plane");
     }
+    // Cinder's Pit, 2560x1440. A tall construction tip crosses a
+    // shortened card at y=504, and production crosses its left edge.
+    var shortHud = new HudParts();
+    shortHud.Place(centre,identity,size,dashboard: dashboard with { CardTop = .35f });
+    var construction = new Vector2(.904f,.11f);
+    var tipPixels = new Vector2(2560,1440);
+    var lo = new Vector2(2051,371)/tipPixels;
+    var hi = new Vector2(2486,711)/tipPixels;
+    var head = new Vector2(2260,684)/tipPixels;
+    var cost = new Vector2(2260,408)/tipPixels;
+    var building = shortHud.CommandTooltip(construction,lo,hi);
+    var source = shortHud.Tiles.ToList();
+    var pieces = new List<HudTile>();
+    HudTile.ExtractPopup(source,pieces,building.Value);
+    Assert(pieces.Any(t=>t.Contains(head)) && pieces.Any(t=>t.Contains(cost)),
+        "building header and cost travel together across the upper card edge");
+    Assert(!source.Any(t=>t.Contains(head) || t.Contains(cost)), "no tooltip fragment on original page");
+    var shortCard = shortHud.Tiles[2];
+    Near(pieces.Single().PointAt(head),shortCard.PointAt(head),"header above command card");
+    Near(pieces.Single().PointAt(cost),shortCard.PointAt(cost),"cost on command card");
+    source = shortHud.Tiles.Take(HudParts.Modules).ToList();
+    pieces.Clear();
+    HudTile.ExtractPopup(source,pieces,building.Value);
+    Assert(pieces.Single().Contains(head),"a hidden backdrop cannot cut the tooltip");
+    Assert(!shortHud.CommandTooltip(roster,lo,hi).HasValue &&
+           !shortHud.CommandTooltip(construction,hi,lo).HasValue &&
+           !shortHud.CommandTooltip(construction,default,Vector2.One).HasValue,
+           "ignore unrelated panels, empty bounds and a root covering the button");
+    var production = dash.CommandTooltip(order,new Vector2(1637,232)/tipPixels,new Vector2(2073,500)/tipPixels);
+    Assert(production.HasValue && production.Value.Contains(new Vector2(1637,290)/tipPixels),
+        "production extends past the old left limit");
+    shortHud.Step(1,2,-1,wrist,default,centre);
+    shortHud.Step(1,-1,-1,wrist with { Orientation=roll, Position=wrist.Position+shift },default,centre);
+    var otherHand = wrist with { Position=wrist.Position + Vector3.UnitX*.2f };
+    shortHud.Step(3,-1,-1,wrist,otherHand);
+    shortHud.Step(3,-1,-1,wrist,otherHand with { Position=wrist.Position+Vector3.UnitX*.3f });
+    var movedTip = shortHud.CommandTooltip(construction,lo,hi).Value;
+    Near(movedTip.PointAt(head),shortHud.Tiles[2].PointAt(head),"parked card carries the full title");
+    Near(movedTip.Right,Vector3.Transform(building.Value.Right,roll)*1.5f,
+        "whole construction tooltip inherits command rotation and scale");
     var edge = new Vector2(card.Min.X,.31f);
     Near(sideTip.Value.PointAt(edge),card.PointAt(edge),"seam coincides exactly");
     Assert(!dash.CommandExtension(order,new(.9f,.16f)).HasValue,"invalid extension disabled");
@@ -428,4 +497,29 @@ Assert(TagStyle.For(Vector3.UnitX,Vector3.UnitZ,false,0,20,.5f,.4f)==Style(0),"o
 for (int mask=0;mask<32;mask++)
     Assert(TagStyle.AllowExtra((mask&1)!=0,(mask&2)!=0,(mask&4)!=0,(mask&8)!=0,(mask&16)!=0?1:0)==(mask==27),
         "only explicitly visible, active, non-fogged models");
+Assert(Style(55).Readable(.82f,.85f)==new TagStyle(.82f,.85f) &&
+    Style(110).Readable(.82f,.85f)==default, "readable side labels never revive behind the viewer");
+foreach (float distance in new[]{.4f,1f,5f,20f})
+{
+    var distanceBadge = new Badge(80,82,12,.064f).Place(default,Vector2.One,Vector3.UnitZ*distance,
+        default,Vector3.UnitX,Vector3.UnitY);
+    Assert(MathF.Abs(2*distanceBadge.Right.Length()/distance-.064f)<.0001f,"constant angular health width");
+}
+Assert(LabelSet.Progress(.4f,true,-1,0) == .4f, "own capture survives loss of desktop label");
+Assert(LabelSet.Progress(.4f,false,.38f,.5f) == .38f, "respect game disclosure for other players");
+Assert(LabelSet.Progress(.4f,false,.38f,0) < 0 && LabelSet.Progress(.4f,false,-1,1) < 0,
+    "known neutral point cannot disclose hidden opponent progress");
+Assert(LabelSet.Progress(-1,true,1,1) < 0, "finished capture immediately drops stale arc");
+var liveTags = new LabelSet();
+Assert(liveTags.Add(7,true,false,true), "live health survives zero desktop opacity");
+Assert(!liveTags.Add(7,true,false,true), "one marker per entity including duplicate models");
+liveTags.Consider(7,0,400);
+liveTags.Consider(7,1,.1f);
+liveTags.Consider(7,2,.1f);
+Assert(liveTags.Index(7)==0 && liveTags.Crop(7)==1, "prefer current squad icon to a stale duplicate");
+liveTags.Clear();
+Assert(liveTags.Index(7)<0, "never reuse the last visible crop");
+Assert(!liveTags.Add(7,true,true,true) && !liveTags.Add(7,false,false,true) &&
+    !liveTags.Add(7,true,false,false), "fog, lost visibility and dead units disappear immediately");
+Assert(liveTags.Add(7,true,false,true), "a visible replacement can appear immediately");
 Console.WriteLine($"PASS {checks} HUD parts checks");

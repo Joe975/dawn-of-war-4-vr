@@ -3,12 +3,16 @@ using UnityEngine;
 
 namespace DawnOfWar4Vr.XrStereo;
 
-// Follow the game's actual selection or attack rectangle. The native input mode still
-// owns drag thresholds, selection, cancellation and the desktop camera.
+// Native input owns drag recognition and cancellation. A trigger box can
+// share a head-relative projection with the squad test on release.
 internal sealed class SelectionOutline
 {
     readonly Vector3[] corners = new Vector3[4];
     ConfigEntry<float> thickness, contrast, fill;
+    ConfigEntry<bool> headFacing;
+    HeadBox? shown;
+    int owner;
+    public bool HeadFacing => shown.HasValue;
     CanvasRenderer hidden;
     float originalAlpha;
     bool failed;
@@ -18,6 +22,7 @@ internal sealed class SelectionOutline
 
     public void Bind(ConfigFile cfg)
     {
+        headFacing = cfg.Bind("Hud", "HeadFacingSelection", true, "Use headset-to-pointer bounds for trigger drag drawing and squad selection.");
         thickness = cfg.Bind("Hud", "SelectionWidth", .006f, "Selection line width relative to distance. Zero uses the native rectangle.");
         contrast = cfg.Bind("Hud", "SelectionBorder", 1.85f, "Width multiplier for the dark rim.");
         fill = cfg.Bind("Hud", "SelectionFill", .12f, "Opacity of the selection tint.");
@@ -25,6 +30,7 @@ internal sealed class SelectionOutline
 
     public void Clear()
     {
+        shown = null;
         Visible = false;
         Attack = false;
         TargetCount = 0;
@@ -33,21 +39,47 @@ internal sealed class SelectionOutline
     }
 
     public void Update(Camera camera, GamePointer mouse, Cursor cursor, bool battle,
-        Vector3 pos, Quaternion rot, float units)
+        Vector3 pos, Quaternion rot, float units, Vector3 head, Vector3 headUp, bool cancel)
     {
         try
         {
-            if (!failed && thickness.Value > 0 && DragOutline.Requested(cursor, battle))
+            bool enabled = !failed && !cancel && thickness.Value > 0 && battle;
+            if (enabled && headFacing.Value && shown is HeadBox last && cursor.Owner == owner &&
+                cursor.Button == Button.Up && cursor.DragStart == last.Start && cursor.Grips == 0)
+                mouse.EndBox(last);
+            if (enabled && DragOutline.Requested(cursor, battle))
             {
                 var mode = mouse.NativeDrag;
                 var attack = mouse.NativeAttack;
                 bool attacking = attack != null && attack.Dragging;
                 var visual = attacking ? attack._attackRectVisual :
                     mode != null && mode.Dragging ? mode._selectionRectVisual : null;
-                if (visual != null && visual.gameObject.activeInHierarchy &&
-                    Project(camera, visual, attacking ? attack._attackRectangleStartWorldSpace.y :
-                        mode._selectionRectangleStartWorldSpace.y, pos, rot, units))
+                if (visual != null && visual.gameObject.activeInHierarchy)
                 {
+                    HeadBox? projected = null;
+                    if (!attacking && headFacing.Value && cursor.DragStart is { } start)
+                    {
+                        if (cursor.Hit.World is { } end &&
+                            HeadBox.TryCreate(Motion.N(pos + rot * head * units), Motion.N(rot * headUp), start, end, out var box) &&
+                            (shown.HasValue || mouse.BeginBox(cursor.Shift)))
+                            projected = box;
+                        else if (cursor.Hit.World == null) projected = shown;
+                    }
+                    if (projected is HeadBox rect)
+                    {
+                        var inverse = Quaternion.Inverse(rot);
+                        Vector3 Local(System.Numerics.Vector3 world) => inverse * (Motion.U(world)-pos) / units;
+                        corners[0] = Local(rect.Start);
+                        corners[1] = Local(rect.Across);
+                        corners[2] = Local(rect.End);
+                        corners[3] = Local(rect.Along);
+                    }
+                    else if (!Project(camera,visual,attacking ? attack._attackRectangleStartWorldSpace.y :
+                        mode._selectionRectangleStartWorldSpace.y,pos,rot,units))
+                    {
+                        Clear();
+                        return;
+                    }
                     // Suppress only this visual during the VR drag. Do not
                     // disable its GameObject or change the selection handler.
                     var renderer = visual.GetComponent<CanvasRenderer>();
@@ -60,6 +92,8 @@ internal sealed class SelectionOutline
                             originalAlpha = renderer.GetAlpha();
                         }
                         renderer.SetAlpha(0);
+                        shown = projected;
+                        owner = cursor.Owner;
                         Attack = attacking;
                         int count = attacking ? attack._entitiesToAttack?.Count ?? 0 : 0;
                         if (attacking && !string.IsNullOrEmpty(Motion.ProbeRequest) && (!Visible || TargetCount != count))

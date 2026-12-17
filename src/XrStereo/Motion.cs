@@ -32,12 +32,12 @@ internal static partial class Motion
     static ConfigEntry<float> hudPitch;
     internal static ConfigEntry<float> HandleWidth, HandleHeight;
     internal static ConfigEntry<float> MenuScale;
-    internal static ConfigEntry<float> GuideWidth, GuideGap;
+    internal static ConfigEntry<float> GuideWidth, GuideGap, ResetUISeconds, ResetHomeSeconds, ResetUIWidth;
     static Vector3 eyeWorld;
     static Camera nativeCamera;
     static ConfigEntry<bool> preventEdge, followPlacement;
     static ConfigEntry<float> viewRadius, viewInterval, jumpDelay;
-    static ConfigEntry<bool> guardOrderRelease;
+    static ConfigEntry<bool> guardOrderRelease, guardSelectionRelease;
     static readonly ViewFollow followView = new();
     static RTSCamera edgeCamera;
     static bool edgeWasOn, placementHook;
@@ -82,6 +82,7 @@ internal static partial class Motion
     static Vector3? probePoint;
     static ConfigEntry<bool> dragOverUi;
     static ConfigEntry<float> occlusionLimit;
+    internal static ConfigEntry<float> SquadTapRadius;
     static ConfigEntry<float> resetSeconds, uiSlop, worldSlop, clickTolerance, clickSeconds, orderDrag, maxHeight, reach, minDot;
     static readonly HoldButton leftReset = new(), rightReset = new();
     static readonly HoldButton pauseButton = new();
@@ -155,7 +156,7 @@ internal static partial class Motion
         hand = cursor.Owner, button = cursor.Button.ToString(), surface = cursor.Hit.Surface.ToString(),
         x = cursor.Hit.Pixel.X, y = cursor.Hit.Pixel.Y, grips = cursor.Grips,
         panel = hud.Parts.Held, split = hud.Split, page = new[] {hud.Parts.Page.Centre.X, hud.Parts.Page.Centre.Y, hud.Parts.Page.Centre.Z},
-        dashboard = hud.Parts.Modular, popup = hud.Overheads.HasPopup, guide = hud.ShowGuide && hud.GuideOpen,
+        dashboard = hud.Parts.Modular, resetProgress = hud.ResetProgress, popup = hud.Overheads.HasPopup, guide = hud.ShowGuide && hud.GuideOpen,
         paused = mouse.Paused, timeScale = Time.timeScale,
         eye = new[] { eyeWorld.x, eyeWorld.y, eyeWorld.z },
         view = InspectView(),
@@ -164,9 +165,10 @@ internal static partial class Motion
         attackCandidates = mouse.NativeAttack?._entitiesToAttack?.Count,
         labelExtra = hud.Overheads.ExtraCount, labelFaded = hud.Overheads.Faded,
         outsideCrop = hud.Overheads.Outside, fogOrHidden = hud.Overheads.Denied,
-        barSamples = hud.Overheads.Samples.ToArray(),
+        barSamples = hud.Overheads.Samples.ToArray(), liveLabels = hud.Overheads.Readings.ToArray(),
         mapUp = hud.Parts.Modular ? hud.Parts.Tiles[HudParts.Map].Up.ToString() : null,
         structures = hud.Overheads.Structures, points = hud.Overheads.Points, progress = hud.Overheads.Progress,
+        headBox = hud.Selection.HeadFacing, selectedIds = mouse.SelectedIds(),
         box = hud.Selection.Visible, rightHeld = mouse.RightHeld, labels = hud.Overheads.Count, yaw = Turn.eulerAngles.y, level = table.Level, unitsPerMetre = XrStereoPlugin.WorldScale.Value * table.Scale,
         slot = cursor.Hit.Slot, groups = mouse.Groups, scale = table.Scale, selection = mouse.ObservedSelection,
         selectedCount = mouse.SelectedCount, roster = N(hud.GuidePoint).ToString(),
@@ -186,6 +188,7 @@ internal static partial class Motion
         previewRadius = cfg.Bind("Motion", "PreviewRadius", 1f, "Minimum movement before retrying an unreachable construction point.");
         previewTolerance = cfg.Bind("Motion", "PreviewTolerance", 1f, "Max separation of game cursor and laser before hiding a stale placement marker. Zero disables.");
         settleSeconds = cfg.Bind("Motion", "ViewSettle", .8f, "Compensate native height smoothing after automatic focus for this many seconds.");
+        guardSelectionRelease = cfg.Bind("Motion", "GuardSelectionRelease", true, "Wait for the game to process trigger release before following the headset.");
         guardOrderRelease = cfg.Bind("Motion", "GuardOrderRelease", true, "Keep the native camera still until the input system has processed order release.");
         viewRadius = cfg.Bind("Motion", "ViewRadius", 10f, "Distance in game units before the native HUD and listener follow the viewed ground. Zero disables.");
         viewInterval = cfg.Bind("Motion", "ViewInterval", .25f, "Seconds between automatic game camera adjustments.");
@@ -196,7 +199,7 @@ internal static partial class Motion
         probeFrames = cfg.Bind("Diagnostics", "ProbeFrames", 40, "Frames per probe stage, minimum two.");
         enabled = cfg.Bind("Motion", "MotionControls", false, "Experimental hand lasers and HUD. Enable before launching in TwoCameras / Separate. Keeps the monitor view live.");
         menus = cfg.Bind("Motion", "MenuScreen", true, "Show the game's setup screen on a seated panel before battle. Requires motion controls and RenderEvent.");
-        movableHud = cfg.Bind("Motion", "MovableHud", true, "Grip a battle HUD control to detach its region. Recenter to restore.");
+        movableHud = cfg.Bind("Motion", "MovableHud", true, "Grip a battle HUD control to detach its region. Hold Reset UI to restore.");
         worldHud = cfg.Bind("Motion", "WorldHud", false, "Anchor detached HUD parts in game coordinates instead of tracking metres.");
         modularHud = cfg.Bind("Hud", "Dashboard", true, "Arrange map, resources, roster and commands around the player in battle.");
         panelScale = cfg.Bind("Hud", "DashboardScale", 1.5f, "Initial battle control size relative to the native page.");
@@ -213,7 +216,7 @@ internal static partial class Motion
         TabWidth = cfg.Bind("Hud", "TabWidth", .14f, "Width of each individual grip tab in metres.");
         TabHeight = cfg.Bind("Hud", "TabHeight", .032f, "Height of each individual grip tab in metres.");
         HidePauseDim = cfg.Bind("Hud", "HidePauseDim", true, "Hide the game's black pause overlay so paused panels stay see-through.");
-        SaveHud = cfg.Bind("Hud", "RememberLayout", true, "Remember released panel positions and sizes across battles. Recenter in battle clears them.");
+        SaveHud = cfg.Bind("Hud", "RememberLayout", true, "Remember released panel positions and sizes across battles. Hold Reset UI to clear them.");
         FollowTips = cfg.Bind("Hud", "FollowTips", true, "Show detected native tooltips next to the hovered control.");
         TipGap = cfg.Bind("Hud", "TipGap", .06f, "Horizontal clearance from the laser to the tooltip in metres.");
         hud.Overheads.Bind(cfg);
@@ -242,6 +245,7 @@ internal static partial class Motion
         upright = cfg.Bind("Motion", "WorldUpright", true, "Use the RTS heading only. Look down to see the tabletop.");
         resetSeconds = cfg.Bind("Motion", "RecenterHold", 1f, "Hold B or Y to reset origin, heading and table. Zero disables.");
         uiSlop = cfg.Bind("Motion", "UiDragThreshold", .06f, "Trigger drift allowed before dragging, fraction of display height.");
+        SquadTapRadius = cfg.Bind("Motion", "SquadTapRadius", 3f, "On missed trigger taps, look this many game metres for squadmates bracketing the pointer. Zero disables.");
         worldSlop = cfg.Bind("Motion", "WorldDragThreshold", .012f, "Drift before box selection, fraction of display height.");
         clickTolerance = cfg.Bind("Motion", "WorldClickTolerance", .04f, "Initial controller jitter allowance, fraction of display height.");
         clickSeconds = cfg.Bind("Motion", "WorldClickSeconds", .25f, "Seconds before normal fine drag threshold applies. Zero disables.");
@@ -269,6 +273,9 @@ internal static partial class Motion
         slotGap = cfg.Bind("Motion", "GroupGap", .014f, "Spacing between buttons in metres.");
         slotOffset = cfg.Bind("Motion", "GroupOffset", .02f, "Gap above the HUD in metres.");
         GuideWidth = cfg.Bind("Hud", "GuideWidth", 1.24f, "Width of the open controls card in metres. Zero hides it.");
+        ResetUISeconds = cfg.Bind("Hud", "ResetUISeconds", 2f, "Trigger hold to reset just the dashboard layout. Zero disables.");
+        ResetHomeSeconds = cfg.Bind("Hud", "ResetHomeSeconds", 12f, "Show Reset UI at home after a battle recenter for this many seconds.");
+        ResetUIWidth = cfg.Bind("Hud", "ResetUIWidth", .24f, "Reset button width in metres at home and before roster scaling.");
         GuideGap = cfg.Bind("Hud", "GuideGap", .022f, "Gap between the controls card and roster in metres.");
         follow = cfg.Bind("Motion", "FollowGrab", true, "Ask the RTS camera to centre on the table after releasing grip, so native picking follows the move.");
         left = cfg.Bind("Motion", "PreferLeft", false, "Prefer left for simultaneous presses and initial hover.");
@@ -326,16 +333,16 @@ internal static partial class Motion
         Reset();
     }
 
-    public static void ResetDashboard()
+    public static void ShowHomeReset()
     {
-        if (Active && !Menu && hud.Parts.Modular && string.IsNullOrWhiteSpace(probeRequest.Value))
-            hud.ClearLayout();
+        if (Active && !Menu && hud.Parts.Modular)
+            hud.HomeResetUntil = Time.unscaledTime + ResetHomeSeconds.Value;
     }
 
-    public static void Reset()
+    public static void Reset(bool preserveLayout = false)
     {
         Cancel();
-        hud.ForgetSession();
+        if (!preserveLayout) hud.ForgetSession();
         hud.Parts.Reset();
         table = new();
         previousContext = null;
@@ -357,6 +364,8 @@ internal static partial class Motion
         twoHanded = false;
         hud.Parts.Cancel();
         hud.ShowGuide = false;
+        hud.BattleControls = false;
+        hud.UpdateReset(0, false);
         pulseUntil = 0;
         hud.Pulse = hud.AlertPoint = null;
         hud.Selection.Clear();
@@ -469,6 +478,7 @@ internal static partial class Motion
                     throw new InvalidOperationException("Invalid motion settings");
                 hud.Groups = mouse.Groups;
                 hud.ShowGroups = Hotkeys && state.Battle && slotSize.Value > 0 && slotGap.Value >= 0;
+                hud.BattleControls = state.Battle;
                 hud.ShowGuide = state.Battle && GuideWidth.Value > 0;
                 XrHands.Sample ls = default, rs = default;
                 if (simulate)
@@ -516,7 +526,13 @@ internal static partial class Motion
                     uiSlop.Value * Screen.height, worldSlop.Value * Screen.height,
                     mouse.Title ? new N2(Screen.width, Screen.height) * .5f : null, Menu && hud.Handles,
                     Time.unscaledTime, SaveSeconds.Value, clickTolerance.Value * Screen.height, clickSeconds.Value,
-                    orderDrag.Value * Screen.height);
+                    orderDrag.Value * Screen.height, ResetUISeconds.Value);
+                hud.UpdateReset(router.ResetProgress, cursor.Button == Button.Guide && cursor.Hit.Surface == Surface.ResetUI);
+                if (cursor.ResetUI)
+                {
+                    hud.ClearLayout(simulate);
+                    XrStereoPlugin.L.LogInfo($"Dashboard reset by trigger hold, simulated={simulate}");
+                }
                 if (cursor.ToggleGuide) hud.GuideOpen = !hud.GuideOpen;
                 bool back = state.Battle && (leftReset.Tapped || rightReset.Tapped) &&
                     cursor.Grips == 0 && cursor.Button == Button.Up;
@@ -605,7 +621,7 @@ internal static partial class Motion
                 }
                 hud.Progress = router.SaveProgress;
                 hud.Selection.Update(camera, mouse, cursor, state.Battle, pos + rot * U(table.Offset) * scale,
-                    rot * Turn, scale * table.Scale);
+                    rot * Turn, scale * table.Scale, head, recenter * Q(views[0].Pose) * Vector3.up, back || pause);
                 int before = mouse.OrdersSent;
                 if (traceInput.Value)
                 {
@@ -644,9 +660,11 @@ internal static partial class Motion
                     if (cursor.Action is GroupAction.Base or GroupAction.Alert ||
                         cursor.Hit.Surface == Surface.Ui && cursor.Button == Button.Select)
                         followView.Defer(Time.unscaledTime, jumpDelay.Value);
-                    // Send queued Up this frame. A head pan before Unity reads it
-                    // changes the ground under the release pixel and redirects the move.
-                    else if (ViewFollow.CanFollow(cursor, placing, panelGrip, guardOrderRelease.Value && mouse.RightHeld) && !hud.GuideOpen)
+                    // Send queues Up. Until Unity consumes it, a head pan can move
+                    // the target under the release pixel for either mouse button.
+                    else if (ViewFollow.CanFollow(cursor, placing, panelGrip,
+                        orderHeld: guardOrderRelease.Value && mouse.RightHeld,
+                        selectHeld: guardSelectionRelease.Value && mouse.LeftHeld) && !hud.GuideOpen)
                     {
                         var at = pos + rot * U(table.Map(N(head))) * scale;
                         var forward = rot * Turn * recenter * Q(views[0].Pose) * Vector3.forward;
@@ -774,7 +792,7 @@ internal static partial class Motion
         Quaternion rot, float scale, Vector3 origin, Quaternion recenter)
     {
         var start = new Vector3(side * .16f, -.13f, .08f) + U(pose.Offset);
-        var target = pose.Guide ? hud.GuidePoint : probe.Shortcut != 0 ? hud.ShortcutPoint(probe.Shortcut) : hud.PointAt(pose.Target);
+        var target = pose.ResetUI ? U(hud.ResetTile.Centre) : pose.Guide ? hud.GuidePoint : probe.Shortcut != 0 ? hud.ShortcutPoint(probe.Shortcut) : hud.PointAt(pose.Target);
         if (pose.Dock)
         {
             probePoint ??= target;

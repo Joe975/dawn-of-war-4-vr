@@ -38,8 +38,76 @@ internal readonly record struct TagStyle(float Size, float Alpha)
         return new(1 + t*(scale-1), 1 + t*(opacity-1));
     }
 
+    public TagStyle Readable(float size, float alpha) => Alpha <= 0 ? default :
+        new(Math.Max(Size, Math.Clamp(size,0,1)), Math.Max(Alpha, Math.Clamp(alpha,0,1)));
+
     public static bool AllowExtra(bool enabled, bool visible, bool fog, bool display, float opacity) =>
         enabled && visible && !fog && display && opacity > 0;
+}
+
+// Per stereo pair. A unit can have multiple overhead models (e.g. roster
+// and world). A valid live reading does not need an opaque desktop crop.
+internal sealed class LabelSet
+{
+    readonly Dictionary<int,(int Index, int Crop, float Distance)> ids = new();
+    public void Clear() => ids.Clear();
+    public bool Contains(int id) => ids.ContainsKey(id);
+    public bool Add(int id, bool visible, bool fog, bool active) =>
+        visible && !fog && active && ids.TryAdd(id, (ids.Count, -1, float.PositiveInfinity));
+    public int Index(int id) => ids.TryGetValue(id, out var value) ? value.Index : -1;
+    public int Crop(int id) => ids[id].Crop;
+
+    public void Consider(int id, int crop, float distanceSquared)
+    {
+        // Multiple models can reference one moving unit, including an old position.
+        var current = ids[id];
+        if (distanceSquared < current.Distance)
+            ids[id] = (current.Index, crop, distanceSquared);
+    }
+
+    // A globally known resource does not grant sight of its capturer.
+    public static float Progress(float amount, bool own, float native, float opacity) =>
+        amount < 0 ? -1 : own ? amount : opacity > 0 && native >= 0 ? native : -1;
+}
+
+// World-space corners with rectangular edges in the view looking down
+// the head-to-pointer ray. Keep both real depths for stereo fusion.
+internal readonly record struct HeadBox(Vector3 Eye, Vector3 Forward, Vector3 Right, Vector3 Up,
+    Vector3 Start, Vector3 End, Vector3 Across, Vector3 Along, Vector2 Extent)
+{
+    public static bool TryCreate(Vector3 eye, Vector3 headUp, Vector3 start, Vector3 end, out HeadBox box)
+    {
+        box = default;
+        var forward = Vector3.Normalize(end - eye);
+        var side = Vector3.Cross(headUp, forward);
+        var delta = start - eye;
+        float near = Vector3.Dot(delta, forward), far = Vector3.Distance(end, eye);
+        if (!(near > 0 && far > 0 && side.LengthSquared() > 1e-12f)) return false;
+        var right = Vector3.Normalize(side);
+        var up = Vector3.Cross(forward, right);
+        var extent = new Vector2(Vector3.Dot(delta,right), Vector3.Dot(delta,up)) / near;
+        // Reciprocal depth varies linearly across a projected plane. Its
+        // average at the other corners keeps the four vertices coplanar.
+        float depth = 2 / (1/near + 1/far);
+        var across = eye + depth * (forward + extent.Y * up);
+        var along = eye + depth * (forward + extent.X * right);
+        if (!float.IsFinite(across.LengthSquared() + along.LengthSquared())) return false;
+        box = new(eye,forward,right,up,start,end,across,along,extent);
+        return true;
+    }
+
+    public bool Contains(Vector3 point)
+    {
+        var delta = point - Eye;
+        float depth = Vector3.Dot(delta,Forward);
+        if (!(depth > 0)) return false;
+        var uv = new Vector2(Vector3.Dot(delta,Right), Vector3.Dot(delta,Up)) / depth;
+        // Roundoff only, so an anchor on the boundary belongs to the box.
+        var epsilon = new Vector2(1e-6f);
+        var lo = Vector2.Min(Extent,Vector2.Zero) - epsilon;
+        var hi = Vector2.Max(Extent,Vector2.Zero) + epsilon;
+        return uv.X >= lo.X && uv.Y >= lo.Y && uv.X <= hi.X && uv.Y <= hi.Y;
+    }
 }
 
 internal static class DragOutline
@@ -97,6 +165,15 @@ internal readonly record struct HudTile(Vector2 Min, Vector2 Max, Vector3 Centre
             if (tile.Min.X < lo.X) page.Add(tile.Crop(new(tile.Min.X, lo.Y), new(lo.X, hi.Y)));
             if (tile.Max.X > hi.X) page.Add(tile.Crop(new(hi.X, lo.Y), new(tile.Max.X, hi.Y)));
         }
+    }
+
+    public static void ExtractPopup(List<HudTile> page, List<HudTile> popup, HudTile tip)
+    {
+        // Remove all visible source fragments. The HUD texture still has
+        // the complete tip, even if the backdrop is hidden during pause.
+        Extract(page, popup, tip);
+        popup.Clear();
+        popup.Add(tip);
     }
 
     public bool Raycast(Vector3 origin, Vector3 aim, out Vector2 uv, out float length)

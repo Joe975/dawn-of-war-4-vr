@@ -119,6 +119,9 @@ $CopiedDirs = @('Config')
 
 function Install-VrCopy([string]$Root, [string]$Dest, [string]$BepZip, $Release) {
     if (!(Test-GameRoot $Root)) { throw 'Choose the Dawn of War IV folder that contains DawnOfWar4\DawnOfWar4.exe.' }
+    # Steam can update between opening the window and finishing the loader download.
+    $build = Get-GameBuild $Root $Release
+    if (!$build) { throw 'The game changed or is unsupported. Check the Steam build before updating the VR copy.' }
     $full = [IO.Path]::GetFullPath($Dest)
     if ($full.StartsWith([IO.Path]::GetFullPath($Root).TrimEnd('\') + '\', [StringComparison]::OrdinalIgnoreCase)) {
         throw 'The VR copy must be outside the Steam game folder.'
@@ -165,7 +168,7 @@ function Install-VrCopy([string]$Root, [string]$Dest, [string]$BepZip, $Release)
     [IO.File]::WriteAllText("$Dest\DawnOfWar4\BepInEx\config\BepInEx.cfg",
         "[IL2CPP]`r`nScanMethodRefs = false`r`n`r`n[Logging]`r`nUnityLogListening = false`r`n")
     foreach ($name in $saved) { [IO.File]::Copy("$backup\$name", "$config\$name") }
-    $record = [ordered]@{ root = [IO.Path]::GetFullPath($Root); build = (Get-GameBuild $Root $Release)
+    $record = [ordered]@{ root = [IO.Path]::GetFullPath($Root); build = $build
         version = $Release.version; links = $links; owned = $owned }
     [IO.File]::WriteAllText("$Dest\owned.json", ($record | ConvertTo-Json -Depth 4))
 }

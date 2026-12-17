@@ -14,6 +14,7 @@ namespace DawnOfWar4Vr.XrStereo;
 internal sealed partial class GamePointer
 {
     Mouse device;
+    public bool LeftHeld => device != null && device.leftButton.isPressed;
     public bool RightHeld => device != null && device.rightButton.isPressed;
     Button held;
     int sentFrame = -1, blockedFrame = -1;
@@ -144,6 +145,7 @@ internal sealed partial class GamePointer
             previous = battle ? 1L : 0L;
             return (battle, observed, battle ? 1L : 0L);
         }
+        CompleteBox();
         if (battle) UpdateDashboard();
         else ClearDashboard();
         if (battle) InspectBindings();
@@ -211,8 +213,93 @@ internal sealed partial class GamePointer
         finally { memory.Dispose(); }
     }
 
+    // Keep the native click, including double-clicks and exact enemy/building hits.
+    // Only resolve a miss after the game has consumed the matching mouse-up.
+    bool plainPress, tapWarned;
+    (int Frame, int Hand, N2 Point)? pendingTap;
+    readonly List<N2> members = new();
+
+    void CheckTap(Cursor cursor, bool cancel)
+    {
+        var due = pendingTap;
+        pendingTap = null;
+        bool start = held == Button.Up && cursor.Button == Button.Select;
+        bool end = held == Button.Select && cursor.WorldTap.HasValue;
+        bool armed = plainPress;
+        if (start || cursor.Button != Button.Select || cancel) plainPress = false;
+        if ((!start && !end && due == null) || cancel || manager == null ||
+            cursor.Hit.Surface != Surface.World || cursor.Shift || cursor.Pending || cursor.Grips != 0 ||
+            Placement != null || !GameBuild.SupportsSquads(XrStereoPlugin.VerifiedBuild) || Motion.SquadTapRadius.Value <= 0) return;
+        try
+        {
+            var battle = view.ViewModel.BattleManager?.TryCast<KingArt.Battle.BattleManager>();
+            var input = battle?.BattleInput?.TryCast<KingArt.Input.InputModes.BattleInput>();
+            var mode = input?.SelectionMode;
+            // The default battle mode groups several handlers including selection.
+            var current = input?.CurrentInputMode;
+            bool normal = mode != null && current != null &&
+                (current.Pointer == input._defaultInputMode?.Pointer || current.Pointer == mode.Pointer) &&
+                !mode.Dragging && !mode._modifySelectionActive && !mode._shiftActive && !mode._controlActive;
+            if (!string.IsNullOrEmpty(Motion.ProbeRequest))
+                XrStereoPlugin.L.LogInfo($"Motion squad tap start={start} end={end} normal={normal} default={current?.Pointer == input?._defaultInputMode?.Pointer} active={current?.Active} drag={mode?.Dragging} modify={mode?._modifySelectionActive} shift={mode?._shiftActive} ctrl={mode?._controlActive} hover={manager.CurrentlyHoveredEntities.Count} enemies={manager.MainEnemySelection} selected={SelectedCount} armed={armed}");
+            if (!normal) return;
+            if (start)
+                plainPress = true;
+            else if (end && armed && cursor.WorldTap is { } p && manager.CurrentlyHoveredEntities.Count == 0)
+                pendingTap = (Time.frameCount, cursor.Owner, new(p.X, p.Z));
+            else if (due is { } tap && tap.Frame + 1 == Time.frameCount && tap.Hand == cursor.Owner &&
+                cursor.Button == Button.Up && !device.leftButton.isPressed && !device.rightButton.isPressed &&
+                SelectedCount == 0 && manager.MainEnemySelection < 0 && !manager.IsUnitOrStructureSelected() && manager.CurrentlyHoveredEntities.Count == 0)
+                SelectGap(battle, tap.Point);
+        }
+        catch (Exception e)
+        {
+            if (!tapWarned) XrStereoPlugin.L.LogWarning($"Squad tap unavailable: {e.Message}");
+            tapWarned = true;
+        }
+    }
+
+    void SelectGap(KingArt.Battle.BattleManager battle, N2 point)
+    {
+        var system = KingArt.BattleLib.Battle.UnitSystem;
+        var service = battle._entityService;
+        if (system == null || service == null ||
+            !system.TryGetUnitsForBattleSlot(battle.LocalPlayerBattleSlotId, out var ids)) return;
+        var tap = new SquadTap(point, Motion.SquadTapRadius.Value);
+        var structures = KingArt.BattleLib.Battle.ManableStructureSystem;
+        for (int i = 0; i < ids.Count; i++)
+        {
+            var unit = system.GetUnit(ids[i]);
+            if (unit == null || !unit.IsActive || unit.IsMarkedForDelayedDeath) continue;
+            int id = unit.EntityId;
+            if (!service.IsOwner(id) || !service.IsSelectable(id) || structures?.IsInManableStructure(id) == true ||
+                !service.IsVisibleInFogOfWar(id, out bool fog) || fog) continue;
+            var models = unit.Members;
+            int count = models.Count;
+            if (count < 2) continue;
+            members.Clear();
+            for (int j = 0; j < count; j++)
+            {
+                var member = models[j];
+                if (member == null || member.IsDying || member.IsDead ||
+                    !system.TryGetMemberPosition(id, j, out var pos)) continue;
+                // Battle map Y runs opposite Unity Z.
+                members.Add(new(pos.X, -pos.Y));
+            }
+            if (!string.IsNullOrEmpty(Motion.ProbeRequest))
+                XrStereoPlugin.L.LogInfo($"Motion squad {id} tap={point} members={string.Join(" ", members)}");
+            tap.Consider(id, members);
+        }
+        if (tap.Choice is int chosen)
+        {
+            manager.SelectEntity(chosen, true);
+            XrStereoPlugin.L.LogInfo($"Motion squad tap entity={chosen} accepted={manager.IsSelected(chosen)}");
+        }
+    }
+
     public void Send(Cursor cursor, bool back, bool pause)
     {
+        CheckTap(cursor, back || pause);
         if (back && manager != null && manager.IsUnitOrStructureSelected())
         {
             manager.ClearSelection(true);
@@ -225,7 +312,7 @@ internal sealed partial class GamePointer
                 .BattleInput?.TryCast<KingArt.Input.InputModes.BattleInput>();
             XrStereoPlugin.L.LogInfo($"Motion observed queue={battle?.QueueOrder}");
         }
-        if (cursor.Owner < 0 || cursor.Hit.Surface is Surface.Hotkey or Surface.Blocked or Surface.Guide)
+        if (cursor.Owner < 0 || cursor.Hit.Surface is Surface.Hotkey or Surface.Blocked or Surface.Guide or Surface.ResetUI)
         {
             bool leave = hoveringUi && !Motion.Menu && held == Button.Up;
             Release();
@@ -264,6 +351,9 @@ internal sealed partial class GamePointer
 
     public void Release()
     {
+        pendingBox = null;
+        pendingTap = null;
+        plainPress = false;
         hoveringUi = false;
         KeyState(Key.None);
         if (held == Button.Up) return;

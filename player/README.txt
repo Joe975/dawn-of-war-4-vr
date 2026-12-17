@@ -5,9 +5,9 @@ Games Workshop. The official game: https://store.steampowered.com/app/2272360/
 Play solo Skirmish. Multiplayer is untested; don't use the mod online.
 
 WHAT YOU NEED
-- Warhammer 40,000: Dawn of War IV on Steam, Steam build 27288060 (the December 2026
-  version). The installer checks it. After a game update the mod stays off until a
-  mod update supports the new build.
+- Warhammer 40,000: Dawn of War IV on Steam, Steam build 27447005.
+  The installer checks the game files before updating your VR copy. If Steam
+  updates the game, the mod stays off until it supports the new build.
 - A PC VR headset with SteamVR set as the OpenXR runtime. Tested on a Valve Index.
 - Index or Quest Touch controllers, or keyboard and mouse with
   Camera only. Quest: stream through Steam Link, Virtual Desktop in SteamVR mode, or Quest
@@ -16,7 +16,7 @@ WHAT YOU NEED
   with 200 units, 26-28 fps in the biggest late-game battles.
 - About 1 GB free on your system drive, and internet for the first install.
 
-UPDATING FROM 0.1.0
+UPDATING FROM 0.1.0 OR 0.1.1
 Quit the game. Extract the new ZIP to a fresh folder and run its DawnOfWar4VR.cmd.
 Click Update, then Play in VR. Your dashboard layout and mod settings carry over.
 
@@ -35,12 +35,18 @@ INSTALL
 CONTROLS
 Motion controls (default): trigger selects, A or X gives orders, sticks move and turn,
 grip both hands to scale and move the battlefield. Hold B or Y to recenter.
+Drag the trigger to draw a box facing you. Include a squad centre or a
+soldier's feet to select the squad. Hold the opposite A/X to add squads.
+Recentering keeps your panel layout. To restore the default panels, point at RESET UI
+beside VR CONTROLS and hold the trigger for two seconds. Aim away to cancel.
+If you lose the panels, recenter to bring RESET UI within reach.
 Camera only: the headset shows the game camera. Play with keyboard and mouse. F8 recenters.
 
 KNOWN ISSUES
 - Aim at open ground for waypoints. A hit on a building can send a unit to a
   different point on that building.
-- Selecting moving units, and selecting at soldier height, is unreliable.
+- Moving squads and uneven ground can affect selection near a box edge.
+  For a single squad, aim between its soldiers and tap the trigger.
 - The pointer can't scroll lists, such as the painter's style lists.
 - Large battles run at 26-28 fps. Big battles are slow in the flat game too.
 
