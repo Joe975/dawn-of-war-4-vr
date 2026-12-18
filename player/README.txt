@@ -4,6 +4,12 @@ Unofficial, free fan mod. Not made or endorsed by KING Art, PLAION, Deep Silver 
 Games Workshop. The official game: https://store.steampowered.com/app/2272360/
 Play solo Skirmish. Multiplayer is untested; don't use the mod online.
 
+PERFORMANCE IS THE MAIN LIMIT
+Expect about 45 fps on most maps, even on a fast PC. That is well below a headset's
+refresh rate, so the view is less smooth than in a native VR game. Big battles drop
+lower, to 26-28 fps in the largest late-game fights. These numbers are from a Ryzen
+7700X and RTX 4090; a slower PC will run lower.
+
 WHAT YOU NEED
 - Warhammer 40,000: Dawn of War IV on Steam, Steam build 27447005.
   The installer checks the game files before updating your VR copy. If Steam
@@ -12,17 +18,17 @@ WHAT YOU NEED
 - Index or Quest Touch controllers, or keyboard and mouse with
   Camera only. Quest: stream through Steam Link, Virtual Desktop in SteamVR mode, or Quest
   Link with SteamVR as the OpenXR runtime. Quest is untested so far.
-- A strong PC. On a Ryzen 7700X and RTX 4090: about 42 fps early in a match, 33-38 fps
-  with 200 units, 26-28 fps in the biggest late-game battles.
+- A strong PC. See PERFORMANCE above.
 - About 1 GB free on your system drive, and internet for the first install.
 
-UPDATING FROM 0.1.0 OR 0.1.1
+UPDATING FROM AN EARLIER VERSION
 Quit the game. Extract the new ZIP to a fresh folder and run its DawnOfWar4VR.cmd.
 Click Update, then Play in VR. Your dashboard layout and mod settings carry over.
 
 INSTALL
 1. Extract the ZIP anywhere and double-click DawnOfWar4VR.cmd. Windows may warn you
-   because the mod isn't signed: click More info, then Run anyway.
+   because the mod isn't signed: click More info, then Run anyway. A PowerShell
+   window stays open behind the installer while it is open; it closes with it.
 2. Work down the five steps in the window. Each one says what's wrong and how to fix it.
    Install downloads BepInEx and makes a VR copy of the game's program files in
    %LOCALAPPDATA%\DawnOfWar4VR\player\game. It links to your Steam game data. Your Steam
@@ -48,7 +54,8 @@ KNOWN ISSUES
 - Moving squads and uneven ground can affect selection near a box edge.
   For a single squad, aim between its soldiers and tap the trigger.
 - The pointer can't scroll lists, such as the painter's style lists.
-- Large battles run at 26-28 fps. Big battles are slow in the flat game too.
+- Performance: about 45 fps on most maps and 26-28 fps in large battles. Big battles
+  are slow in the flat game too.
 
 SAVES
 Before the first VR launch the installer copies your save folder to

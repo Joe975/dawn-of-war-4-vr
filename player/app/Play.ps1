@@ -1,6 +1,7 @@
 # One VR session: place the plugin in the VR copy, start the game, remove the plugin when it exits.
 # The Steam install is never written. Progress goes to phase.txt for the window.
 param([switch]$CheckOnly, [string]$State)
+if (!$CheckOnly) { try { $Host.UI.RawUI.WindowTitle = 'Dawn of War IV VR session (closes when the game exits)' } catch {} }
 . "$PSScriptRoot\Setup.ps1"
 . "$PSScriptRoot\Profile.ps1"
 if (!$State) { $State = Join-Path $env:LOCALAPPDATA 'DawnOfWar4VR\player' }

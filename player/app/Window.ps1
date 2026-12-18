@@ -2,6 +2,7 @@
 # Test hooks: -Smoke prints the window's state without showing it. DOW4VR_STEAM_PATH and
 # DOW4VR_OPENXR_JSON stand in for the registry.
 param([switch]$Smoke, [string]$State)
+if (!$Smoke) { try { $Host.UI.RawUI.WindowTitle = 'Dawn of War IV VR installer (closes with its window)' } catch {} }
 . "$PSScriptRoot\Setup.ps1"
 Add-Type -AssemblyName System.Windows.Forms
 Add-Type -AssemblyName System.Drawing
@@ -22,6 +23,7 @@ $window.StartPosition = 'CenterScreen'
 $window.FormBorderStyle = 'FixedDialog'
 $window.MaximizeBox = $false
 $window.AutoScaleMode = 'Dpi'
+$window.Add_Shown({ $window.Activate() })
 function Add-Row($type, $caption, $x, $y, $w, $h = 28) {
     $c = New-Object "Windows.Forms.$type"
     $c.Location = [Drawing.Point]::new($x, $y); $c.Size = [Drawing.Size]::new($w, $h); $c.Text = $caption
@@ -131,8 +133,9 @@ $play.Add_Click({
     try {
         Save-Options
         [IO.File]::WriteAllText("$State\phase.txt", 'Starting checks...')
-        $argsList = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', "`"$PSScriptRoot\Play.ps1`"", '-State', "`"$State`"")
-        $script:worker = Start-Process -FilePath "$PSHOME\powershell.exe" -WindowStyle Hidden -ArgumentList $argsList -RedirectStandardError "$State\error.txt" -PassThru
+        # The session runs in its own minimised PowerShell so this window stays responsive.
+        $argsList = @('-NoProfile', '-ExecutionPolicy', 'RemoteSigned', '-File', "`"$PSScriptRoot\Play.ps1`"", '-State', "`"$State`"")
+        $script:worker = Start-Process -FilePath "$PSHOME\powershell.exe" -WindowStyle Minimized -ArgumentList $argsList -RedirectStandardError "$State\error.txt" -PassThru
         foreach ($b in @($install, $uninstall, $play)) { $b.Enabled = $false }
         $timer.Start()
     } catch { $status.Text = $_.Exception.Message }

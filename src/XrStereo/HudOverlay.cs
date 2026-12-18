@@ -488,6 +488,10 @@ internal sealed class HudOverlay
                 var color = !ValidHit[i] ? (Ground[i] ? new Color(1, .55f, .1f) : Color.gray) : cursor.Owner == i ? (cursor.Button == Button.Order ? Color.yellow : Ground[i] ? new Color(.24f,1,.4f) : Color.cyan) :
                     new Color(1, 1, 1, .45f);
                 Vector3 end = Ends[i], start = Starts[i];
+                // A prop's muzzle sits on the aim ray. Start the drawn beam there;
+                // picking still uses the controller's ray from its origin.
+                float muzzle = ControllerModels.BeamStart(i), reach = (end - start).magnitude;
+                if (muzzle > 0 && reach > 0) start += (end - start) / reach * Math.Min(muzzle, reach * .9f);
                 if (Placing && Ground[i] && cursor.Owner == i)
                 {
                     color = new Color(1,.55f,.1f);
@@ -502,14 +506,41 @@ internal sealed class HudOverlay
                     }
                 }
                 Vector3 half = (end - start) / 2;
-                Vector3 side = Vector3.Cross(half, start - eye).normalized * Motion.BeamRadius;
-                Quad(start + half, half, side, color);
+                Vector3 across = Vector3.Cross(half, start - eye).normalized;
+                if (ControllerModels.GameLaser) GameBeam(start, half, across, color);
+                else Quad(start + half, half, across * Motion.BeamRadius, color);
                 float radius = Motion.DotRadius((end - eye).magnitude);
                 Quad(end, orientation * Vector3.right * radius, orientation * Vector3.up * radius, color);
                 if (Ground[i] && cursor.Owner == i) Ring(end, 1, color);
             }
         }
         finally { GL.PopMatrix(); RenderTexture.active = previous; }
+    }
+
+    // The game's laser sight look: its soft beam profile in the state colour, a
+    // scrolling noise shimmer when the texture repeats, and a thin white core.
+    // Leaves the white texture bound for the dots and rings that follow.
+    void GameBeam(Vector3 start, Vector3 half, Vector3 across, Color color)
+    {
+        float radius = ControllerModels.GameLaserRadius.Value;
+        // The texture's line fills rows 215-297 of 512; crop to it so the radius is the visible width.
+        var min = new N2(0, .42f);
+        var max = new N2(1, .58f);
+        Pass(ControllerModels.LaserTexture);
+        Quad(start + half, half, across * radius, color, false, min, max);
+        var noise = ControllerModels.LaserNoise;
+        if (noise != null && noise.wrapMode == TextureWrapMode.Repeat)
+        {
+            float repeats = Math.Max(1, half.magnitude * 2 / .25f);
+            float shift = Time.unscaledTime * ControllerModels.GameLaserScroll.Value;
+            Pass(noise);
+            Quad(start + half, half, across * radius * .8f, new Color(color.r, color.g, color.b, color.a * .5f),
+                false, new N2(-shift, .3f), new N2(repeats - shift, .7f));
+        }
+        Pass(Texture2D.whiteTexture);
+        float core = ControllerModels.GameLaserCore.Value;
+        var tint = HandModel.BeamCore(new(color.r, color.g, color.b), ControllerModels.GameLaserCoreWhite.Value);
+        if (core > 0) Quad(start + half, half, across * core, new Color(tint.X, tint.Y, tint.Z, color.a));
     }
 
     void Ring(Vector3 p, float multiple, Color color)

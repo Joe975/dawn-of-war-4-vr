@@ -867,6 +867,12 @@ internal static partial class Motion
         if (!hud.ValidHit[index] && !hud.Ground[index]) length = distance.Value;
         hud.Starts[index] = ray.origin;
         hud.Ends[index] = ray.GetPoint(length);
+        if (battle)
+        {
+            var aim = recenter * Q(sample.Aim);
+            ControllerModels.Place(index, HandModel.AimInWorld(N(pos), new(rot.x, rot.y, rot.z, rot.w), scale, table,
+                N(ray.origin), new(aim.x, aim.y, aim.z, aim.w)));
+        }
         return hand;
     }
 

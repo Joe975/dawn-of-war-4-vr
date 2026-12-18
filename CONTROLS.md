@@ -274,6 +274,20 @@ slopes within a formation can affect a close edge. An invalid view or
 unavailable squad service leaves the native behaviour in place.
 Set Hud.HeadFacingSelection=false to compare with the old box.
 
+### Game props on the controllers, 18 December 2026
+
+Joe approved this intent on 18 December. You see a power fist on your left
+hand and a bolt pistol on your right, sized to your controllers and following
+them. The right laser leaves the pistol's muzzle and looks like the game's
+laser sight. Its colours keep their meanings. Aiming, selecting and ordering
+are unchanged. The props come from your own game install at runtime and are
+untextured for now. If one can't be loaded, that hand shows only its laser.
+The desktop view never shows them. Settings under Hands: HandModels=Off and
+LaserStyle=Flat return to plain lasers. Fit, colour and laser width are live
+settings. How it works: docs/CONTROLLER_MODELS_2026-12-18.md.
+Done when both eye snapshots show both props and the beam from the muzzle,
+the aim checks still pass, and Joe has judged scale and grip in the headset.
+
 ### World labels and box selection
 
 WorldLabels puts squad icons, building health and requisition and power

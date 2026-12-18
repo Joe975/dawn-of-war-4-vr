@@ -1,5 +1,5 @@
 {
-  "version": "0.1.2",
+  "version": "0.1.3",
   "games": [
     {
       "build": 27447005,
@@ -14,9 +14,10 @@
     "sha256": "5B63D7D0E92A2448CCD13B738FF95FF1CC1026C6D718555D4DF8E6C824953AC4"
   },
   "readerPatch": {
+    "about": "BepInEx's LibCpp2IL.dll caps a metadata count below what this game needs. The installer changes one IL instruction, ldc.i4 786432 (0x000C0000) to ldc.i4 1048576 (0x00100000), in the VR copy only. Bytes are hex; input and output are the SHA-256 of the file before and after.",
     "input": "DD3BD5417CAC3FD203B906A90DBAE6719136E61F43C2B4EED55F56242BB10A14",
-    "find": "IAAADAA=",
-    "replace": "IAAAEAA=",
+    "find": "20 00 00 0C 00",
+    "replace": "20 00 00 10 00",
     "output": "B73CB6C6CF98B99BAE96ED379B599F9E6EA217704C63E043B16DBBC076E4AC0E"
   }
 }

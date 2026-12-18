@@ -18,7 +18,16 @@ foreach ($f in Get-ChildItem -LiteralPath $top -Recurse -File) {
 }
 [IO.File]::WriteAllText("$top\app\files.json", ($files | ConvertTo-Json))
 $zip = Join-Path $Destination "$name.zip"
-Compress-Archive -LiteralPath $top -DestinationPath $zip
+# Not Compress-Archive: on Windows PowerShell 5.1 it writes backslashes into entry names, which
+# the ZIP format doesn't allow and some extractors and mod managers turn into odd file names.
+Add-Type -AssemblyName System.IO.Compression, System.IO.Compression.FileSystem
+$archive = [IO.Compression.ZipFile]::Open($zip, [IO.Compression.ZipArchiveMode]::Create)
+try {
+    foreach ($f in Get-ChildItem -LiteralPath $top -Recurse -File | Sort-Object FullName) {
+        $entry = "$name/" + $f.FullName.Substring($top.Length + 1).Replace('\', '/')
+        [void][IO.Compression.ZipFileExtensions]::CreateEntryFromFile($archive, $f.FullName, $entry, [IO.Compression.CompressionLevel]::Optimal)
+    }
+} finally { $archive.Dispose() }
 $zipHash = (Get-FileHash -LiteralPath $zip).Hash
 "$zip"
 "SHA-256 $zipHash  size $((Get-Item $zip).Length)"

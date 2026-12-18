@@ -9,6 +9,11 @@ and mouse? Camera only mode puts the game camera in the headset instead.
 Workshop. The official game: <https://store.steampowered.com/app/2272360/>. Tested in solo
 Skirmish only. Multiplayer is untested; don't use the mod online.
 
+**Performance is the main limit.** Expect about 45 fps on most maps, even on a fast PC. That is
+well below a headset's refresh rate, so the view is less smooth than in a native VR game. Big
+battles drop lower, to 26-28 fps in the largest late-game fights. These numbers are from a
+Ryzen 7700X and RTX 4090; a slower PC will run lower.
+
 ## For players
 
 ### What you need
@@ -19,19 +24,20 @@ Skirmish only. Multiplayer is untested; don't use the mod online.
 - Index or Quest Touch controllers, or keyboard and mouse with
   Camera only. Quest: stream through Steam Link, Virtual Desktop in SteamVR mode, or Quest
   Link with SteamVR as the OpenXR runtime. Quest is untested so far.
-- A strong PC. On a Ryzen 7700X and RTX 4090: about 42 fps early in a match, 33-38 fps with
-  200 units, 26-28 fps in the biggest late-game battles.
+- A strong PC. Expect about 45 fps on most maps and 26-28 fps in the biggest late-game
+  battles, measured on a Ryzen 7700X and RTX 4090.
 - About 1 GB free on your system drive, and internet for the first install.
 
 ### Install and play
 
-**Updating from 0.1.0 or 0.1.1?** Quit the game, extract the new ZIP to a fresh folder
+**Updating from an earlier version?** Quit the game, extract the new ZIP to a fresh folder
 and run its `DawnOfWar4VR.cmd`. Click **Update**, then **Play in VR**.
 The installer keeps your dashboard layout and mod settings.
 
 1. Download the ZIP from [the latest release](https://github.com/Joe975/dawn-of-war-4-vr/releases/latest), extract it anywhere and double-click
    `DawnOfWar4VR.cmd`. Windows may warn you because the mod isn't signed: click More info,
-   then Run anyway.
+   then Run anyway. A PowerShell window stays open behind the installer while it is open and
+   closes with it.
 2. Work down the five steps in the window. Install downloads BepInEx from its official build
    server (checked by hash) and makes a VR copy of the game's program files in
    `%LOCALAPPDATA%\DawnOfWar4VR\player\game`, linked to your Steam game data. Your Steam folder
@@ -48,7 +54,7 @@ Uninstall removes the VR copy; settings, logs and backups stay in
 
 Motion controls (default): trigger selects, A or X gives orders, sticks move and turn, grip
 both hands to scale and move the battlefield, hold B or Y to recenter. An in-game panel lists
-the rest.
+the rest. Your hands show the game's own power fist (left) and bolt pistol (right).
 
 - Tap between soldiers to select their squad. Drag to draw a box facing you. Include a
   squad centre or a soldier's feet to select the squad.
@@ -63,7 +69,8 @@ recenters.
 - Aim at open ground for waypoints. A hit on a building can send a unit to a different point on that building.
 - Moving squads and uneven ground can affect selection near the edge of the box.
 - The pointer can't scroll lists, such as the painter's style lists.
-- Large battles run at 26-28 fps. Big battles are slow in the flat game too.
+- Performance: about 45 fps on most maps and 26-28 fps in large battles. Big battles are slow
+  in the flat game too.
 
 ### Reporting a problem
 
@@ -83,6 +90,7 @@ against interop assemblies that BepInEx generates on your own machine.
   `dotnet run --project tests/HudPartsTests`.
 - Player package: `scripts/package-public.ps1 -Plugin <XrStereo.dll> -Destination <new folder>`,
   then `tests/PublicPlayerTests.ps1 -Package <extracted package> -Scratch <new folder>`.
+  `tests/PackagePublicTests.ps1 -Scratch <new folder>` checks the ZIP itself.
 - `CONTROLS.md` describes the controls design and its settings. Every tunable value is a
   setting in `BepInEx/config/local.dow4vr.xr-stereo.cfg`.
 

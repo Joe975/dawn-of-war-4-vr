@@ -1046,4 +1046,85 @@ Check(wristProbe[4].Roll==0 && Math.Abs(wristProbe[9].Roll-36)<.001f && wristPro
     foreach (var file in Directory.GetFiles(dir)) File.Delete(file);
     Directory.Delete(dir);
 }
+// Controller props (2026-12-18): the bolt pistol's muzzle sits on the aim ray, the power
+// fist's fingers point along it, and the world pose matches Motion's ray mapping.
+{
+    bool Near(Vector3 a, Vector3 b) => Vector3.Distance(a, b) < 1e-4f;
+    Check(HandModel.ParseVector(" 1.5, -2,0.25 ") == new Vector3(1.5f, -2, .25f), "parse vector");
+    Check(HandModel.ParseVector("1,2") == null && HandModel.ParseVector("1,x,2") == null &&
+        HandModel.ParseVector("1,NaN,2") == null && HandModel.ParseVector("") == null, "reject bad vectors");
+    Check(HandModel.Fit("0,0,0", "0,0,0", 0, "0,0,0", "") == null, "zero scale hides the prop");
+    Check(HandModel.Fit("0,0,0", "0,0,0", 1, "0,0,0", "1,2") == null, "a typo in the muzzle hides the prop");
+
+    // Pistol: barrel centre line at model y=.17 along +z, muzzle at z=.733.
+    var pistol = HandModel.Fit("0,0.17,0", "0,0,0", .28f, "0,0,-0.05", "0,0.17,0.733").Value;
+    var muzzle = pistol.Point(new Vector3(0, .17f, .733f));
+    Check(Math.Abs(muzzle.X) < 1e-4f && Math.Abs(muzzle.Y) < 1e-4f, "muzzle on the aim ray");
+    Check(Math.Abs(pistol.BeamStart - (.733f * .28f - .05f)) < 1e-4f, "beam starts at the muzzle");
+    Check(Near(pistol.Root.Apply(new Vector3(0, .17f, .733f)), muzzle), "root pose places the muzzle");
+    Check(HandModel.Fit("0,0,0", "0,0,0", 1, "0,0,0", "").Value.BeamStart == 0, "no muzzle, beam from the controller");
+
+    // Power fist hangs at a Terminator's left side: fingers down (-y), forearm up (+y).
+    var fist = HandModel.Fit("-0.73,1.15,0.15", "-90,0,0", .3f, "0,0,0", "").Value;
+    var fingers = fist.Point(new Vector3(-.73f, .98f, .15f));
+    var forearm = fist.Point(new Vector3(-.73f, 2f, .15f));
+    Check(fingers.Z > .04f && forearm.Z < -.2f, "fingers forward, forearm back toward the elbow");
+    Check(Near(fist.Point(new Vector3(-.73f, 1.15f, .15f)), Vector3.Zero), "pivot on the controller");
+    var front = fist.Point(new Vector3(-.73f, 1.15f, 1.15f));
+    Check(front.Y > .29f, "the front of the hanging arm becomes the top of the hand");
+    Check(Near(fist.Root.Apply(new Vector3(-.73f, .98f, .15f)), fingers), "root pose matches point mapping");
+
+    // World pose: compare with Motion's mapping of a point on the ray, pos + rot * Map(p) * scale.
+    var world = new Table();
+    world.Snap(new Vector3(.2f, 1.1f, .3f), Vector3.UnitY, .7f);
+    world.Translate(new Vector3(.4f, -.1f, .2f));
+    var camPos = new Vector3(100, 40, -20);
+    var camRot = Quaternion.CreateFromYawPitchRoll(.3f, .9f, 0);
+    var aimPos = new Vector3(.25f, 1f, .35f);
+    var aimRot = Quaternion.CreateFromYawPitchRoll(-.4f, .2f, .1f);
+    float units = 38.1f;
+    var aim = HandModel.AimInWorld(camPos, camRot, units, world, aimPos, aimRot);
+    var along = aimPos + Vector3.Transform(muzzle, aimRot);
+    var expected = camPos + Vector3.Transform(world.Map(along), camRot) * units;
+    Check(Near(aim.Then(pistol.Root).Apply(new Vector3(0, .17f, .733f)) / 100, expected / 100), "muzzle in the world on Motion's ray");
+    Check(Math.Abs(aim.Then(pistol.Root).Scale - .28f * units * world.Scale) < 1e-3f, "prop scale follows the tabletop");
+    var qa = Quaternion.CreateFromAxisAngle(Vector3.UnitX, .5f);
+    var qb = Quaternion.CreateFromAxisAngle(Vector3.UnitY, .8f);
+    Check(Near(Vector3.Transform(Vector3.UnitZ, qa * qb), Vector3.Transform(Vector3.Transform(Vector3.UnitZ, qb), qa)), "quaternion product applies the right factor first");
+
+    Check(HandModel.PickKey(new[] { "", "a", "b" }, k => k == "b") == "b", "first known key");
+    Check(HandModel.PickKey(new[] { "a" }, k => false) == null, "unknown keys load nothing");
+
+    const string spm = "Packages/com.kingart.actors.spacemarines/";
+    Check(HandModel.PaintDataKey(spm + "spm_termcptuniq/spm_termcptuniq_base/prefabs/spm_termcptuniq_base_powerfist_LOD0.prefab")
+        == spm + "spm_termcptuniq/shared/spm_termcptuniq_LOD0.asset", "fist textures come from the Terminator Captain's paint data");
+    Check(HandModel.PaintDataKey(spm + "spm_chaplainuniq/spm_chaplainuniq_base/prefabs/spm_chaplainuniq_base_boltpistol_LOD0.prefab")
+        == spm + "spm_chaplainuniq/shared/spm_chaplainuniq_LOD0.asset", "pistol textures come from the Chaplain's paint data");
+    Check(HandModel.PaintDataKey("spm_chaplainuniq_base_boltpistol_LOD0") == null, "a bare name has no paint data path");
+    Check(HandModel.PaintDataKey(spm + "spm_chaplainuniq/other_base/prefabs/x.prefab") == null, "variant folder must belong to the unit");
+    Check(HandModel.PaintDataKey("") == null, "empty prop key has no textures");
+
+    Check(HandModel.ChooseLook("Game", true, true) == PropLook.Textured, "Game look uses the unit's maps");
+    Check(HandModel.ChooseLook("Game", false, true) == PropLook.Plain, "missing maps fall back to the plain colour");
+    Check(HandModel.ChooseLook("Source", true, true) == PropLook.Source, "Source look uses the game's material");
+    Check(HandModel.ChooseLook("Source", true, false) == PropLook.Textured, "missing game material falls back to the maps");
+    Check(HandModel.ChooseLook("Plain", true, true) == PropLook.Plain, "Plain keeps the plain colour");
+    Check(HandModel.ChooseLook("typo", true, true) == PropLook.Plain, "unknown look is plain");
+
+    // Default sizes after Joe's headset test: pistol 1.5x and fist 1.2x the first fit.
+    Check(Math.Abs(HandModel.PistolScale - .28f * 1.5f) < 1e-4f && Math.Abs(HandModel.FistScale - .3f * 1.2f) < 1e-4f, "default prop sizes");
+    var bigPistol = HandModel.Fit("0,0.17,0", "0,0,0", HandModel.PistolScale, "0,0,-0.05", "0,0.17,0.733").Value;
+    var bigMuzzle = bigPistol.Point(new Vector3(0, .17f, .733f));
+    Check(Math.Abs(bigMuzzle.X) < 1e-4f && Math.Abs(bigMuzzle.Y) < 1e-4f, "larger pistol keeps its muzzle on the ray");
+    Check(Math.Abs(bigPistol.BeamStart - (.733f * HandModel.PistolScale - .05f)) < 1e-4f && bigPistol.BeamStart > pistol.BeamStart, "larger pistol's beam starts further ahead");
+    var bigFist = HandModel.Fit("-0.73,1.15,0.15", "-90,0,0", HandModel.FistScale, "0,0,0", "").Value;
+    Check(Near(bigFist.Point(new Vector3(-.73f, 1.15f, .15f)), Vector3.Zero), "larger fist keeps its knuckles on the controller");
+
+    var amber = new Vector3(1, .55f, .1f);
+    Check(Near(HandModel.BeamCore(amber, 0), amber), "core 0 keeps the state colour");
+    var lifted = HandModel.BeamCore(amber, .3f);
+    Check(lifted.X >= lifted.Y && lifted.Y > lifted.Z && lifted.Z < .5f, "default core still reads as the state colour");
+    Check(Near(HandModel.BeamCore(amber, 5), Vector3.One), "core clamps at white");
+    Check(Near(HandModel.BeamCore(amber, float.NaN), amber), "bad core setting keeps the state colour");
+}
 Console.WriteLine($"PASS {checks} motion checks");

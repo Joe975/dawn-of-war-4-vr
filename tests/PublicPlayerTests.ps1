@@ -55,8 +55,25 @@ if ($gameBuild) {
     Assert-True ($gameBuild.Contains($release.games[0].exe) -and $gameBuild.Contains($release.games[0].assembly) -and
         $gameBuild.Contains($release.games[0].metadata)) 'release.json pins match GameBuild.cs'
 }
-Assert-True ($release.readerPatch.find -eq [Convert]::ToBase64String($limit) -and
-    $release.readerPatch.replace -eq [Convert]::ToBase64String($raised)) 'reader patch raises 0xC0000 to 0x100000'
+Assert-True ([Convert]::ToBase64String((ConvertFrom-HexBytes $release.readerPatch.find)) -eq [Convert]::ToBase64String($limit) -and
+    [Convert]::ToBase64String((ConvertFrom-HexBytes $release.readerPatch.replace)) -eq [Convert]::ToBase64String($raised)) 'reader patch raises 0xC0000 to 0x100000'
+Assert-True ($release.readerPatch.find -match '^[0-9A-F]{2}( [0-9A-F]{2})*$' -and $release.readerPatch.about -match 'ldc\.i4') 'reader patch is readable hex with a note'
+Assert-True ((ConvertFrom-HexBytes '0a0B ff').Length -eq 3 -and (ConvertFrom-HexBytes '').Length -eq 0) 'hex parser takes spaces and either case'
+Assert-Throws { ConvertFrom-HexBytes '20 0' } 'odd hex digits are refused'
+Assert-Throws { ConvertFrom-HexBytes 'IAAADAA=' } 'Base64 is refused'
+
+# Launch path: no hidden windows, no execution policy bypass, no Base64 decoding in the package.
+foreach ($f in Get-ChildItem -LiteralPath $Package -Recurse -File -Include *.cmd, *.ps1, *.json) {
+    $text = [IO.File]::ReadAllText($f.FullName)
+    foreach ($flagged in 'Bypass', 'WindowStyle Hidden', 'FromBase64String') {
+        Assert-True ($text -notmatch [regex]::Escape($flagged)) "$($f.Name) has no $flagged"
+    }
+}
+$launcher = [IO.File]::ReadAllText("$Package\DawnOfWar4VR.cmd")
+Assert-True ($launcher -match 'ExecutionPolicy RemoteSigned' -and $launcher -match 'Unblock-File' -and $launcher -match 'start "[^"]+" powershell') 'launcher unblocks its own files, uses RemoteSigned and stays visible'
+# start /min hands the minimised show state to the installer form, which then paints blank (2026-12-18).
+Assert-True ($launcher -notmatch '(?m)^\s*start\b[^\r\n]*\s/min\b') 'launcher does not start the installer minimised'
+Assert-True ([IO.File]::ReadAllText("$app\Window.ps1") -match "WindowStyle Minimized") 'play session console is minimised, not hidden'
 
 Assert-True ((Find-Game $steam) -eq [IO.Path]::GetFullPath($root)) 'finds the game through libraryfolders.vdf'
 Assert-True ($null -eq (Find-Game "$Scratch\NoSteam")) 'no Steam, no game'

@@ -16,7 +16,7 @@ namespace DawnOfWar4Vr.XrStereo;
 // into an offscreen target. A plugin event on Unity's render thread then begins the OpenXR frame,
 // copies each eye into its swapchain image and ends the frame (SubmitMode=RenderEvent, 2026-12-09).
 // SubmitMode=Inline does all of that on the main thread and needs -force-gfx-direct.
-[BepInPlugin(PluginId, "Dawn of War IV XR Stereo", "0.1.2")]
+[BepInPlugin(PluginId, "Dawn of War IV XR Stereo", "0.1.3")]
 public sealed class XrStereoPlugin : BasePlugin
 {
     private const string PluginId = "local.dow4vr.xr-stereo";
@@ -72,6 +72,7 @@ public sealed class XrStereoPlugin : BasePlugin
         DesktopScene.Bind(Config);
         CrowdProfile.Bind(Config);
         PeripheralPoses.Bind(Config);
+        ControllerModels.Bind(Config);
         LoaderPath = Config.Bind("OpenXR", "LoaderPath",
             "C:/Program Files (x86)/Steam/steamapps/common/SteamVR/bin/win64/openxr_loader.dll", "OpenXR loader DLL. The installer writes the active SteamVR path.");
         CameraName = Config.Bind("View", "CameraName", "CAM_Ingame_RTS", "Battle camera object name.");
@@ -276,8 +277,10 @@ public static unsafe class XrRuntime
                 Initialize();
             }
             PollEvents();
+            ControllerModels.Show(false);
             var active = sessionRunning && XrStereoPlugin.Stereo.Value;
             bool battle = active && Motion.Active && !Motion.Menu;
+            ControllerModels.Tick(battle);
             workers.Update(battle && DesktopScene.HeadsetOnly && XrStereoPlugin.VerifiedBuild == 27288060,
                 XrStereoPlugin.BattleWorkers.Value);
             if (battle && Bench.Recording)
@@ -860,6 +863,8 @@ public static unsafe class XrRuntime
             second.projectionMatrix = Projection(view.Fov, anchor.nearClipPlane, anchor.farClipPlane);
             second.targetTexture = eyeTargets[1];
         }
+        // Controller props are visible to the eye cameras only, never the desktop view.
+        ControllerModels.Show(true);
         for (var draw = 0; draw < 2; draw++)
         {
             int eye = first ^ draw;
@@ -966,6 +971,7 @@ public static unsafe class XrRuntime
                 Swapchain = swapchains[eye], ExtentWidth = eyeW, ExtentHeight = eyeH
             };
         }
+        ControllerModels.Show(false);
 
         if (!separate)
         {

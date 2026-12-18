@@ -79,6 +79,15 @@ function Get-BepInEx([string]$Cache, $Release, [scriptblock]$Download) {
     return $zip
 }
 
+# "20 00 00 0C 00" to bytes. Spaces are optional; anything but hex digit pairs is refused.
+function ConvertFrom-HexBytes([string]$Hex) {
+    $digits = $Hex -replace '\s', ''
+    if ($digits -notmatch '^([0-9A-Fa-f]{2})*$') { throw "Not hex bytes: $Hex" }
+    $bytes = [Collections.Generic.List[byte]]::new()
+    for ($i = 0; $i -lt $digits.Length; $i += 2) { $bytes.Add([Convert]::ToByte($digits.Substring($i, 2), 16)) }
+    return ,$bytes.ToArray()
+}
+
 # The stock LibCpp2IL reader caps a registration count below what this game's metadata needs.
 # Raise that one ldc.i4 constant. Input and output are pinned; anything else is refused.
 function Set-ReaderLimit([string]$Dll, $Patch) {
@@ -86,7 +95,8 @@ function Set-ReaderLimit([string]$Dll, $Patch) {
     if ($hash -eq $Patch.output) { return }
     if ($hash -ne $Patch.input) { throw 'BepInEx metadata reader is not the expected be.793 file.' }
     $bytes = [IO.File]::ReadAllBytes($Dll)
-    $from = [Convert]::FromBase64String($Patch.find); $to = [Convert]::FromBase64String($Patch.replace)
+    $from = ConvertFrom-HexBytes $Patch.find; $to = ConvertFrom-HexBytes $Patch.replace
+    if ($from.Length -eq 0 -or $from.Length -ne $to.Length) { throw 'Reader patch bytes are malformed.' }
     $hits = @()
     for ($i = 0; $i -le $bytes.Length - $from.Length; $i++) {
         $match = $true

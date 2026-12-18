@@ -15,5 +15,6 @@
     <Compile Include="../../src/XrStereo/HandProbe.cs" />
     <Compile Include="../../src/XrStereo/OpenXr.cs" />
     <Compile Include="../../src/XrStereo/XrHands.cs" />
+    <Compile Include="../../src/XrStereo/HandModel.cs" />
   </ItemGroup>
 </Project>
