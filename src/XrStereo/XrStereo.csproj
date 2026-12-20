@@ -29,6 +29,7 @@
     <Reference Include="UnityEngine.UIModule" HintPath="$(BepInExDir)/interop/UnityEngine.UIModule.dll" Private="false" />
     <Reference Include="UnityEngine.ImageConversionModule" HintPath="$(BepInExDir)/interop/UnityEngine.ImageConversionModule.dll" Private="false" />
     <Reference Include="UnityEngine.PhysicsModule" HintPath="$(BepInExDir)/interop/UnityEngine.PhysicsModule.dll" Private="false" />
+    <Reference Include="UnityEngine.TerrainModule" HintPath="$(BepInExDir)/interop/UnityEngine.TerrainModule.dll" Private="false" />
     <Reference Include="UnityEngine.UI" HintPath="$(BepInExDir)/interop/UnityEngine.UI.dll" Private="false" />
     <Reference Include="Unity.InputSystem" HintPath="$(BepInExDir)/interop/Unity.InputSystem.dll" Private="false" />
     <Reference Include="KingArt.Ui.Public" HintPath="$(BepInExDir)/interop/KingArt.Ui.Public.dll" Private="false" />

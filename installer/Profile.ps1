@@ -14,6 +14,8 @@ function New-PlayerConfig([string]$Original,[ValidateSet('Snap','Smooth','Keyboa
         Diagnostics = @{ RecordHands=($RecordHands -and !$native); EarlyBegin=$boost; HeadPath='Off'; HandProbe=''; RenderWhenIdle=$false; AnchorLock=$false
             IgnoreHeadRotation=$false; DesktopBare=$false; DesktopSkip=$false; RightFirst=$false
             GpuTiming=$false; FlushAfterEye0=$false; ShadowCascades=0; ShadowRangeFactor=1
+            TerrainPixelError=50; TerrainMaxLod=2; TerrainInstanced=''; TerrainShadows=''; OutlineMode=''
+            UiThrottleStride=$(if ($boost) { 2 } else { 0 }); UiThrottleBoostSeconds='0.35'; UiEyeCanvas='Skip'
             HookTimers=''; VolumeOff=''; CamerasOff=''; LightShadowsOff='' }
         View = @{ WorldScale=$WorldScale; EyeCameraMode='Separate'; StereoPath='TwoCameras'; FlipMethod='Rows' }
     }

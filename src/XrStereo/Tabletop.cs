@@ -233,12 +233,12 @@ internal static class Panel
     public static bool UseMenu(bool enabled, bool anchor, bool gameplayHud, bool loading = false) =>
         enabled && (loading || !anchor || !gameplayHud);
 
-    public static bool Current(int captured, int now, bool wasMenu, bool menu) =>
-        captured >= 0 && now == captured + 1 && wasMenu == menu;
+    public static bool Current(int captured, int now, bool wasMenu, bool menu, int maxAge = 1) =>
+        captured >= 0 && now > captured && now - captured <= Math.Max(1, maxAge) && wasMenu == menu;
 
     public static bool Current(int captured, int now, bool wasMenu, bool menu,
-        (int Width, int Height) texture, (int Width, int Height) screen) =>
-        Current(captured, now, wasMenu, menu) && screen.Width > 0 && screen.Height > 0 && texture == screen;
+        (int Width, int Height) texture, (int Width, int Height) screen, int maxAge = 1) =>
+        Current(captured, now, wasMenu, menu, maxAge) && screen.Width > 0 && screen.Height > 0 && texture == screen;
 
     // In panel space, +Z points away from the player. Unity mouse coordinates start at bottom left.
     public static bool Intersect(Vector3 origin, Vector3 direction, Vector2 size, out Vector2 uv, out float distance)

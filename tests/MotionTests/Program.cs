@@ -452,6 +452,8 @@ Check(!Panel.UseMenu(false, false, false), "menu disabled");
 Check(!Panel.Current(5, 6, false, true) && !Panel.Current(5, 6, true, false),
     "discard previous context image");
 Check(Panel.Current(5, 6, true, true) && !Panel.Current(5, 7, true, true), "only previous frame");
+Check(Panel.Current(5, 7, false, false, maxAge: 2) && !Panel.Current(5, 8, false, false, maxAge: 2) &&
+      !Panel.Current(5, 5, false, false, maxAge: 2), "throttled maxAge accepts exact skipped gap only");
 // A texture from the preceding frame can still have the previous window size.
 foreach (var (from, to) in new[] { ((2560,1440), (3840,2160)), ((3840,2160), (2560,1440)) })
 {
@@ -1126,5 +1128,75 @@ Check(wristProbe[4].Roll==0 && Math.Abs(wristProbe[9].Roll-36)<.001f && wristPro
     Check(lifted.X >= lifted.Y && lifted.Y > lifted.Z && lifted.Z < .5f, "default core still reads as the state colour");
     Check(Near(HandModel.BeamCore(amber, 5), Vector3.One), "core clamps at white");
     Check(Near(HandModel.BeamCore(amber, float.NaN), amber), "bad core setting keeps the state colour");
+}
+
+// Menu resting-grip fix, inactive squeeze decoupling, watchdog and stuck mouse guard (2026-12-20)
+{
+    Check(!InputReadiness.MenuPageGrips(true, true, -1, -1, -1), "menu grips disabled when aiming at menu buttons");
+    Check(InputReadiness.MenuPageGrips(true, true, -1, 8, -1), "menu grips enabled when left hand aims at handle");
+    Check(InputReadiness.MenuPageGrips(true, true, -1, -1, 8), "menu grips enabled when right hand aims at handle");
+    Check(InputReadiness.MenuPageGrips(true, true, 8, -1, -1), "menu grips stay enabled while moving page");
+    Check(!InputReadiness.MenuPageGrips(false, true, 8, 8, 8), "battle does not use menu pageGrips gate");
+    Check(!InputReadiness.MenuPageGrips(true, false, 8, 8, 8), "handles off disables menu pageGrips");
+
+    // Resting Index grip on either hand while aiming at a menu button must never block menu clicks.
+    var menuRouter = new PointerRouter();
+    var leftRest = new Hand(true, Vector3.Zero, Vector3.UnitZ, 0f, 0.85f);
+    var rightNeutral = new Hand(true, Vector3.Zero, Vector3.UnitZ, 0f, 0f);
+    var rightClick = new Hand(true, Vector3.Zero, Vector3.UnitZ, 0.9f, 0.85f);
+    var uiHit = new Hit(Surface.Ui, new Vector2(560, 1350));
+    bool pgButtons = InputReadiness.MenuPageGrips(true, true, -1, -1, -1);
+    menuRouter.Step(new(leftRest, rightNeutral, uiHit, uiHit, null, false, -100), .65f, .35f, .01f, 1, pageGrips: pgButtons);
+    var clicked = menuRouter.Step(new(leftRest, rightClick, uiHit, uiHit, null, false, -100), .65f, .35f, .01f, 1, pageGrips: pgButtons);
+    Check(clicked.Button == Button.Select && clicked.Grips == 0, "resting grip does not block menu click");
+
+    // When pointing at the handle rail, grip DOES grab the panel.
+    bool pgHandle = InputReadiness.MenuPageGrips(true, true, -1, -1, 8);
+    var menuRouter2 = new PointerRouter();
+    menuRouter2.Step(new(default, rightNeutral, default, default, null, false, -100), .65f, .35f, .01f, 1, pageGrips: pgHandle);
+    var grabbed = menuRouter2.Step(new(default, new Hand(true, Vector3.Zero, Vector3.UnitZ, 0f, 0.85f), default, default, null, false, -100), .65f, .35f, .01f, 1, pageGrips: pgHandle);
+    Check(grabbed.Grips == 2 && grabbed.Button == Button.Up, "handle aim allows menu grip");
+
+    // XrHands.BuildSample: inactive squeeze/value or lagging grip pose must NOT invalidate trigger/aim.
+    var poseAim = new XrPosef { Px = 1, Py = 2, Pz = 3, Qw = 1 };
+    var poseGrip = new XrPosef { Px = 4, Py = 5, Pz = 6, Qw = 1 };
+    var trigActive = new XrHands.Value { Active = 1, Float = 0.9f };
+    var sqInactive = new XrHands.Value { Active = 0, Float = 0.8f };
+    var sqActive = new XrHands.Value { Active = 1, Float = 0.7f };
+    var sInact = XrHands.BuildSample(true, false, poseAim, poseGrip, false, trigActive, default, sqInactive, default, default, default, default);
+    Check(sInact.Valid && sInact.Trigger == 0.9f && sInact.Grip == 0f && sInact.InactiveGrip && sInact.GripPose.Px == 1,
+          "inactive squeeze keeps hand valid, zeros grip, falls back to aim pose");
+    var sBoth = XrHands.BuildSample(true, true, poseAim, poseGrip, false, trigActive, default, sqActive, default, default, default, default);
+    Check(sBoth.Valid && sBoth.Grip == 0.7f && !sBoth.InactiveGrip && sBoth.GripPose.Px == 4,
+          "active squeeze and grip pose preserve real values");
+
+    // MenuInputWatchdog fires once after threshold, respects cooldown and resets cleanly.
+    var wd = new MenuInputWatchdog();
+    bool firedEarly = false;
+    for (int f = 0; f < MenuInputWatchdog.BlockedFrameThreshold - 1; f++)
+        firedEarly |= wd.ShouldReport(true, true, Button.Up, false, 10f);
+    Check(!firedEarly, "watchdog waits for threshold frames");
+    Check(wd.ShouldReport(true, true, Button.Up, false, 10f), "watchdog fires at threshold");
+    bool firedCooldown = false;
+    for (int f = 0; f < MenuInputWatchdog.BlockedFrameThreshold + 5; f++)
+        firedCooldown |= wd.ShouldReport(true, true, Button.Up, false, 12f);
+    Check(!firedCooldown, "watchdog respects cooldown");
+    bool firedAfter = false;
+    for (int f = 0; f < MenuInputWatchdog.BlockedFrameThreshold; f++)
+        firedAfter |= wd.ShouldReport(true, true, Button.Up, false, 16f);
+    Check(firedAfter, "watchdog fires again after cooldown");
+    Check(!wd.ShouldReport(false, true, Button.Up, false, 30f), "watchdog silent outside menu");
+
+    // StuckMouseGuard clears stuck native button in menu only after threshold, never in battle.
+    var sm = new StuckMouseGuard();
+    bool clearedEarly = false;
+    for (int f = 0; f < StuckMouseGuard.ClearFrameThreshold - 1; f++)
+        clearedEarly |= sm.ShouldClear(true, Button.Up, 1);
+    Check(!clearedEarly, "stuck mouse guard ignores brief physical clicks");
+    Check(sm.ShouldClear(true, Button.Up, 1), "stuck mouse guard clears after threshold in menu");
+    bool clearedBattle = false;
+    for (int f = 0; f < StuckMouseGuard.ClearFrameThreshold + 5; f++)
+        clearedBattle |= sm.ShouldClear(false, Button.Up, 1);
+    Check(!clearedBattle, "stuck mouse guard never interferes in battle");
 }
 Console.WriteLine($"PASS {checks} motion checks");

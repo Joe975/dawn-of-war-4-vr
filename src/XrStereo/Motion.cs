@@ -130,6 +130,8 @@ internal static partial class Motion
     static ConfigEntry<string> probeRequest;
     static ConfigEntry<bool> traceInput, clipHighRays;
     static InputGate previousGate;
+    static readonly MenuInputWatchdog menuWatchdog = new();
+    static bool inactiveGripLogged;
     static int traceWidth, traceHeight;
     static (bool, bool, bool, bool, Button, int?) lastPress;
     static ConfigEntry<int> probeFrames;
@@ -370,6 +372,7 @@ internal static partial class Motion
         hud.Pulse = hud.AlertPoint = null;
         hud.Selection.Clear();
         router.Cancel();
+        menuWatchdog.Reset();
         probe.Stop();
         table.Release();
         cursor = new(-1, default, Button.Up, 0);
@@ -454,6 +457,8 @@ internal static partial class Motion
                 XrStereoPlugin.L.LogInfo($"Input frame={Time.frameCount} gate={gate} screen={traceWidth}x{traceHeight} menu={Menu} camera={camera?.GetInstanceID()} page={hud.Parts.Page.Centre} prior={cursor.Button}");
             }
             bool gateChanged = previousGate != gate;
+            if (gateChanged)
+                XrStereoPlugin.L.LogInfo($"Input gate {previousGate} -> {gate} menu={Menu} appFocus={Application.isFocused} hudReady={hud.Ready} screen={Screen.width}x{Screen.height}");
             previousGate = gate;
             if (gateChanged && gate is not (InputGate.Hands or InputGate.Probe)) TraceGate();
             if (gate is InputGate.Hands or InputGate.Probe)
@@ -524,7 +529,8 @@ internal static partial class Motion
                         ground => Project(camera, ground)),
                     press.Value, release.Value, motion.Value, left.Value ? 0 : 1,
                     uiSlop.Value * Screen.height, worldSlop.Value * Screen.height,
-                    mouse.Title ? new N2(Screen.width, Screen.height) * .5f : null, Menu && hud.Handles,
+                    mouse.Title ? new N2(Screen.width, Screen.height) * .5f : null,
+                    InputReadiness.MenuPageGrips(Menu, hud.Handles, hud.Parts.Held, hud.Picked[0], hud.Picked[1]),
                     Time.unscaledTime, SaveSeconds.Value, clickTolerance.Value * Screen.height, clickSeconds.Value,
                     orderDrag.Value * Screen.height, ResetUISeconds.Value);
                 hud.UpdateReset(router.ResetProgress, cursor.Button == Button.Guide && cursor.Hit.Surface == Surface.ResetUI);
@@ -544,6 +550,19 @@ internal static partial class Motion
                 if (hud.Parts.Changed) hud.Released(simulate);
                 if (panelGrip) hud.RefreshBar();
                 if (panelGrip || !state.Battle) cursor = cursor with { Grips = 0 };
+                UiThrottle.ObserveMotion(
+                    panelGrip || cursor.Grips != 0 || cursor.Button != Button.Up ||
+                    cursor.Hit.Surface is Surface.Ui or Surface.Hotkey or Surface.Guide or Surface.ResetUI,
+                    mouse.SelectionStamp, mouse.OrdersSent, Time.unscaledTime);
+                if (!inactiveGripLogged && (ls.InactiveGrip || rs.InactiveGrip))
+                {
+                    inactiveGripLogged = true;
+                    XrStereoPlugin.L.LogInfo($"XrHands squeeze inactive while trigger active (L={ls.InactiveGrip} R={rs.InactiveGrip}); pointing/clicking kept active.");
+                }
+                if (menuWatchdog.ShouldReport(Menu, ls.Trigger >= press.Value || rs.Trigger >= press.Value, cursor.Button, panelGrip, Time.unscaledTime))
+                {
+                    XrStereoPlugin.L.LogWarning($"Menu input blocked: gate={gate} hands={ls.Valid}/{rs.Valid} triggers={ls.Trigger:F2}/{rs.Trigger:F2} grips={ls.Grip:F2}/{rs.Grip:F2} armed={router.ArmedTriggers}/{router.ArmedGrips} hit={lh.Surface}/{rh.Surface} picked={hud.Picked[0]}/{hud.Picked[1]} held={hud.Parts.Held} appFocus={Application.isFocused}");
+                }
                 if (cursor.Focus) Pan(camera, pos, groundPoints[cursor.Owner], cursor.Hit.Occluded ? "occluded" : "blocked");
                 var placement = mouse.Placement;
                 bool placing = placement != null;

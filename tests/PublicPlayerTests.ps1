@@ -149,6 +149,13 @@ Assert-True ($playError -like '*not support*') "real-build check refuses the fix
 $profile = New-PlayerConfig '' Smooth 90 50 @{ OpenXR = @{ LoaderPath = 'C:/SteamVR/bin/win64/openxr_loader.dll' } }
 Assert-True (($profile -split '\r?\n') -contains 'LoaderPath = C:/SteamVR/bin/win64/openxr_loader.dll') 'loader path written to the plugin config'
 Assert-True (($profile -split '\r?\n') -contains 'HeadsetOnly = true') 'motion controls render headset-only'
+foreach ($line in 'TerrainPixelError = 50', 'TerrainMaxLod = 2', 'OutlineMode = ', 'UiEyeCanvas = Skip', 'UiThrottleStride = 2', 'UiThrottleBoostSeconds = 0.35') {
+    Assert-True (($profile -split '\r?\n') -contains $line) "motion profile enables $line"
+}
+$kbProfile = New-PlayerConfig '' KeyboardMouse 90 50
+foreach ($line in 'TerrainPixelError = 50', 'TerrainMaxLod = 2', 'UiEyeCanvas = Skip', 'UiThrottleStride = 0') {
+    Assert-True (($kbProfile -split '\r?\n') -contains $line) "camera-only profile sets $line"
+}
 foreach ($mode in 'Smooth','Snap','KeyboardMouse') {
     $profile = New-PlayerConfig "[Diagnostics]`r`nRecordHands = true" $mode 90 50
     Assert-True (($profile -split '\r?\n') -contains 'RecordHands = false') "controller recording off in $mode"

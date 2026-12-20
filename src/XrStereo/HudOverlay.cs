@@ -20,7 +20,7 @@ internal sealed class HudOverlay
     RenderTexture texture;
     Material material;
     CommandBuffer buffer;
-    int captured = -1;
+    int captured = -1, skippedCaptureFrame = -1, skippedSinceCapture;
     bool wasMenu;
     public int ScreenId { get; private set; }
     static HudOverlay subscribed;
@@ -139,7 +139,7 @@ internal sealed class HudOverlay
     N2 size;
     public RenderTexture Snapshot => Ready ? texture : null;
     public bool Ready => texture != null && Panel.Current(captured, Time.frameCount, wasMenu, Motion.Menu,
-        (texture.width, texture.height), (Screen.width, Screen.height));
+        (texture.width, texture.height), (Screen.width, Screen.height), 1 + skippedSinceCapture);
     public readonly Vector3[] Starts = new Vector3[2], Ends = new Vector3[2];
     public readonly bool[] Visible = new bool[2], Ground = new bool[2], ValidHit = new bool[2];
 
@@ -166,7 +166,17 @@ internal sealed class HudOverlay
     void Capture(ScriptableRenderContext context, Camera camera)
     {
         if (!Motion.Active || camera == null || camera.targetTexture != null ||
-            (!Motion.Menu && camera.name != XrStereoPlugin.CameraName.Value) || captured == Time.frameCount) return;
+            (!Motion.Menu && camera.name != XrStereoPlugin.CameraName.Value) ||
+            captured == Time.frameCount || skippedCaptureFrame == Time.frameCount) return;
+        bool canReuse = !Motion.Menu && !wasMenu && texture != null && captured >= 0 &&
+            texture.width == Screen.width && texture.height == Screen.height &&
+            Time.frameCount - captured < UiThrottle.MaxHudReuseAge;
+        if (!UiThrottle.ShouldRunHudCapture(Time.frameCount, canReuse))
+        {
+            skippedCaptureFrame = Time.frameCount;
+            skippedSinceCapture++;
+            return;
+        }
         try
         {
             if (texture == null || texture.width != Screen.width || texture.height != Screen.height)
@@ -201,6 +211,7 @@ internal sealed class HudOverlay
             ScreenId = camera.GetInstanceID();
             wasMenu = Motion.Menu;
             captured = Time.frameCount;
+            skippedSinceCapture = 0;
         }
         catch (Exception e) { Motion.Fail(e); }
     }

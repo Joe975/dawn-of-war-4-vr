@@ -16,7 +16,7 @@ namespace DawnOfWar4Vr.XrStereo;
 // into an offscreen target. A plugin event on Unity's render thread then begins the OpenXR frame,
 // copies each eye into its swapchain image and ends the frame (SubmitMode=RenderEvent, 2026-12-09).
 // SubmitMode=Inline does all of that on the main thread and needs -force-gfx-direct.
-[BepInPlugin(PluginId, "Dawn of War IV XR Stereo", "0.1.3")]
+[BepInPlugin(PluginId, "Dawn of War IV XR Stereo", "0.1.4")]
 public sealed class XrStereoPlugin : BasePlugin
 {
     private const string PluginId = "local.dow4vr.xr-stereo";
@@ -39,6 +39,12 @@ public sealed class XrStereoPlugin : BasePlugin
     internal static ConfigEntry<string> VolumeOff, LightShadowsOff, CamerasOff;
     internal static ConfigEntry<float> ShadowRangeFactor;
     internal static ConfigEntry<int> ShadowCascades;
+    internal static ConfigEntry<float> TerrainPixelError;
+    internal static ConfigEntry<int> TerrainMaxLod;
+    internal static ConfigEntry<string> TerrainInstanced, TerrainShadows, OutlineMode;
+    internal static ConfigEntry<int> UiThrottleStride;
+    internal static ConfigEntry<float> UiThrottleBoostSeconds;
+    internal static ConfigEntry<string> UiEyeCanvas;
     internal static ConfigEntry<string> HeadPath;
     internal static ConfigEntry<float> HeadAmplitude, HeadPeriod, HeadPitch;
     internal static ConfigEntry<bool> RenderWhenIdle, AnchorLock;
@@ -178,6 +184,24 @@ public sealed class XrStereoPlugin : BasePlugin
             "Battle benchmark. Cap active directional shadow cascade overrides at 1 to 3. Zero restores the game setting. May reduce distant shadow detail.");
         ShadowRangeFactor = Config.Bind("Diagnostics", "ShadowRangeFactor", 1f,
             "Battle experiment. Scale active HDRP shadow distance overrides for all cameras by a fraction between 0 and 1. 1 restores original distances.");
+        TerrainPixelError = Config.Bind("Diagnostics", "TerrainPixelError", 0f,
+            "Battle experiment. Override Terrain.heightmapPixelError (1-200) to reduce CPU terrain quadtree culling. 0 restores original.");
+        TerrainMaxLod = Config.Bind("Diagnostics", "TerrainMaxLod", -1,
+            "Battle experiment. Override Terrain.heightmapMaximumLOD (0-6) to cap terrain quadtree depth. -1 restores original.");
+        TerrainInstanced = Config.Bind("Diagnostics", "TerrainInstanced", "",
+            "Battle experiment. Override Terrain.drawInstanced (true/false). Empty restores original.");
+        TerrainShadows = Config.Bind("Diagnostics", "TerrainShadows", "",
+            "Battle experiment. Set to Off to disable terrain shadow casting. Empty restores original.");
+        OutlineMode = Config.Bind("Diagnostics", "OutlineMode", "",
+            "Battle experiment. Outline CustomPassVolume mode: Default (empty), NoTerrain (strip terrain layer from outline culls), or Off (disable outline volumes, keeps Fog of War).");
+        UiThrottleStride = Config.Bind("Diagnostics", "UiThrottleStride", 0,
+            "Battle experiment. Run UGUI Canvas rebuilds and HUD capture every Nth frame (2-6) during steady battle, boosting back to full rate on UI hover/click/selection. 0 or 1 disables.");
+        UiThrottleBoostSeconds = Config.Bind("Diagnostics", "UiThrottleBoostSeconds", 0.35f,
+            "Seconds of full-rate UGUI/HUD updates after UI hover, click, drag, grip or selection change when UiThrottleStride > 1.");
+        UiEyeCanvas = Config.Bind("Diagnostics", "UiEyeCanvas", "",
+            "Battle experiment. UGUI rebuild calls Unity makes inside each eye render: empty runs them all (default); Time runs them " +
+            "and times every call (cpu:ui_canvas, cpu:ui_canvas:eye); Repeat skips an eye call after one already ran this frame; " +
+            "Skip skips eye calls and keeps the player loop's, so world-space canvases in the eyes lag one frame.");
         VolumeOff = Config.Bind("Diagnostics", "VolumeOff", "",
             "Comma list of HDRP volume component types to deactivate in every active volume profile (e.g. Fog, " +
             "ScreenSpaceAmbientOcclusion, ContactShadows, Bloom). For per-pass cost measurements: affects every camera, " +
@@ -287,6 +311,12 @@ public static unsafe class XrRuntime
                 Bench.AddExtra("diag:workers", Unity.Jobs.LowLevel.Unsafe.JobsUtility.JobWorkerCount);
             Toggles.SetRange(battle ? XrStereoPlugin.ShadowRangeFactor.Value : 1,
                 battle ? XrStereoPlugin.ShadowCascades.Value : 0);
+            Toggles.SetBattleCuts(battle,
+                TerrainConfig.Parse(XrStereoPlugin.TerrainPixelError.Value, XrStereoPlugin.TerrainMaxLod.Value,
+                    XrStereoPlugin.TerrainInstanced.Value, XrStereoPlugin.TerrainShadows.Value),
+                OutlineBudget.Parse(XrStereoPlugin.OutlineMode.Value));
+            UiThrottle.Tick(battle, XrStereoPlugin.UiThrottleStride.Value, XrStereoPlugin.UiThrottleBoostSeconds.Value,
+                XrStereoPlugin.UiEyeCanvas.Value);
             ApplyFlatView(active);
             GameLod.StereoActive = active;
             GameLod.EnsurePatched();
@@ -301,6 +331,8 @@ public static unsafe class XrRuntime
             workers.Update(false, 0);
             ApplyFrameRateOverrides(false);
             Toggles.SetRange(1);
+            Toggles.SetBattleCuts(false, TerrainConfig.Default, OutlineMode.Default);
+            UiThrottle.Reset();
             ApplyFlatView(false);
             XrStereoPlugin.L.LogError($"XR stereo stopped: {ex}");
             WriteJson("xr-status.json", new { status = "failed", error = ex.Message });
@@ -1376,6 +1408,8 @@ public static unsafe class XrRuntime
     private static string SettingsSummary() =>
         $"HeadsetOnly={DesktopScene.HeadsetOnly} EyeTransfer={DesktopScene.Transfer(XrStereoPlugin.FlipMethod.Value)} EarlyBegin={XrStereoPlugin.EarlyBegin.Value} FlushAfterEye0={XrStereoPlugin.FlushAfterEye0.Value} RightFirst={XrStereoPlugin.RightFirst.Value} PairBatch={XrStereoPlugin.PairBatch.Value} EarlyLeftCopy={XrStereoPlugin.EarlyLeftCopy.Value} " +
         $"ShadowCascades={XrStereoPlugin.ShadowCascades.Value} CascadeProfiles={Toggles.CascadeProfiles} " +
+        $"TerrainPE={XrStereoPlugin.TerrainPixelError.Value} TerrainMaxLod={XrStereoPlugin.TerrainMaxLod.Value} TerrainInst={XrStereoPlugin.TerrainInstanced.Value} TerrainShad={XrStereoPlugin.TerrainShadows.Value} Terrains={Toggles.TerrainsChanged} OutlineMode={XrStereoPlugin.OutlineMode.Value} OutVol={Toggles.OutlineVolumesChanged} OutPass={Toggles.OutlinePassesChanged} " +
+        $"UiStride={XrStereoPlugin.UiThrottleStride.Value} UiBoost={XrStereoPlugin.UiThrottleBoostSeconds.Value} UiEye={XrStereoPlugin.UiEyeCanvas.Value} UiPatched={UiThrottle.Patched} UiSkip={UiThrottle.TotalCanvasSkipped}/{UiThrottle.TotalCaptureSkipped}/{UiThrottle.TotalEyeSkipped} " +
         $"Motion={Motion.Active} WorldScale={XrStereoPlugin.WorldScale.Value} RenderScale={XrStereoPlugin.RenderScale.Value} EyeScale={XrStereoPlugin.EyeScale.Value} FlipMethod={XrStereoPlugin.FlipMethod.Value} " +
         $"EyeCameraMode={XrStereoPlugin.EyeCameraMode.Value} Stereo={XrStereoPlugin.Stereo.Value} FlatView={XrStereoPlugin.FlatView.Value} " +
         $"VSync={XrStereoPlugin.VSync.Value} TargetFrameRate={XrStereoPlugin.TargetFrameRate.Value} QueuedFrames={XrStereoPlugin.QueuedFrames.Value} BattleWorkers={XrStereoPlugin.BattleWorkers.Value} SubmitMode={XrStereoPlugin.SubmitMode.Value} " +

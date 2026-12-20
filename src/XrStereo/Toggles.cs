@@ -1,6 +1,8 @@
+using System.Runtime.InteropServices;
 using Il2CppInterop.Runtime;
 using UnityEngine;
 using UnityEngine.Rendering;
+using UnityEngine.Rendering.HighDefinition;
 
 namespace DawnOfWar4Vr.XrStereo;
 
@@ -20,7 +22,156 @@ internal static class Toggles
 
     static readonly ShadowBudget shadowBudget = new();
     static readonly CascadeBudget cascades = new();
+    static readonly TerrainBudget terrainBudget = new();
+    static readonly OutlineBudget outlineBudget = new();
+    static bool terrainLogged, outlinesLogged;
     public static int CascadeProfiles => cascades.Count;
+    public static int TerrainsChanged => terrainBudget.Count;
+    public static int OutlineVolumesChanged => outlineBudget.VolumesChanged;
+    public static int OutlinePassesChanged => outlineBudget.PassesChanged;
+
+    sealed class UnityTerrainAdapter : ITerrainTarget
+    {
+        readonly Terrain t;
+        public UnityTerrainAdapter(Terrain terrain) => t = terrain;
+        public object Key => t != null ? t.Pointer : null;
+        public bool Alive => t != null;
+        public float HeightmapPixelError { get => t.heightmapPixelError; set => t.heightmapPixelError = value; }
+        public int HeightmapMaximumLOD { get => t.heightmapMaximumLOD; set => t.heightmapMaximumLOD = value; }
+        public bool DrawInstanced { get => t.drawInstanced; set => t.drawInstanced = value; }
+        public int ShadowCastingMode { get => (int)t.shadowCastingMode; set => t.shadowCastingMode = (UnityEngine.Rendering.ShadowCastingMode)value; }
+    }
+
+    sealed class UnityOutlinePassAdapter : IOutlinePassTarget
+    {
+        readonly CustomPass pass;
+        readonly IntPtr fieldPtr;
+        public UnityOutlinePassAdapter(CustomPass p, IntPtr f) { pass = p; fieldPtr = f; }
+        public object Key => pass != null ? pass.Pointer : null;
+        public bool Alive => pass != null && fieldPtr != IntPtr.Zero;
+        public unsafe int LayerMask
+        {
+            get { int v = 0; IL2CPP.il2cpp_field_get_value(pass.Pointer, fieldPtr, &v); return v; }
+            set { IL2CPP.il2cpp_field_set_value(pass.Pointer, fieldPtr, &value); }
+        }
+    }
+
+    sealed class UnityOutlineVolumeAdapter : IOutlineVolumeTarget
+    {
+        readonly CustomPassVolume vol;
+        readonly List<IOutlinePassTarget> passes = new();
+        public UnityOutlineVolumeAdapter(CustomPassVolume v)
+        {
+            vol = v;
+            var list = v?.customPasses;
+            if (list == null) return;
+            for (int i = 0; i < list.Count; i++)
+            {
+                var p = list[i];
+                if (p == null) continue;
+                var klass = IL2CPP.il2cpp_object_get_class(p.Pointer);
+                var field = klass != IntPtr.Zero ? IL2CPP.il2cpp_class_get_field_from_name(klass, "_layerMask") : IntPtr.Zero;
+                if (field != IntPtr.Zero) passes.Add(new UnityOutlinePassAdapter(p, field));
+            }
+        }
+        public object Key => vol != null ? vol.Pointer : null;
+        public bool Alive => vol != null;
+        public string Name => vol != null ? vol.name : "";
+        public bool Enabled { get => vol.enabled; set => vol.enabled = value; }
+        public IEnumerable<IOutlinePassTarget> Passes => passes;
+    }
+
+    static IEnumerable<ITerrainTarget> ActiveTerrains()
+    {
+        var arr = Terrain.activeTerrains;
+        if (arr == null) yield break;
+        for (int i = 0; i < arr.Length; i++)
+            if (arr[i] != null) yield return new UnityTerrainAdapter(arr[i]);
+    }
+
+    static int ActiveTerrainLayerBits()
+    {
+        int bits = 0;
+        var arr = Terrain.activeTerrains;
+        if (arr == null) return 0;
+        for (int i = 0; i < arr.Length; i++)
+            if (arr[i] != null) bits |= 1 << arr[i].gameObject.layer;
+        return bits;
+    }
+
+    static IEnumerable<IOutlineVolumeTarget> ActiveOutlineVolumes()
+    {
+        foreach (var o in UnityEngine.Object.FindObjectsOfType(Il2CppType.Of<CustomPassVolume>()))
+        {
+            var v = o.TryCast<CustomPassVolume>();
+            if (v != null) yield return new UnityOutlineVolumeAdapter(v);
+        }
+    }
+
+    static void LogTerrainsOnce()
+    {
+        var arr = Terrain.activeTerrains;
+        if (terrainLogged || arr == null || arr.Length == 0) return;
+        terrainLogged = true;
+        var items = new List<string>();
+        for (int i = 0; i < arr.Length; i++)
+        {
+            var t = arr[i];
+            if (t == null) continue;
+            var td = t.terrainData;
+            var res = td != null ? $"{td.heightmapResolution} ({td.size.x:0}x{td.size.z:0})" : "noData";
+            items.Add($"{t.name}[layer={t.gameObject.layer}({LayerMask.LayerToName(t.gameObject.layer)}),pe={t.heightmapPixelError:0.#},maxLod={t.heightmapMaximumLOD},inst={t.drawInstanced},shad={t.shadowCastingMode},baseDist={t.basemapDistance:0},hm={res}]");
+        }
+        XrStereoPlugin.L.LogInfo($"Terrains ({arr.Length}): {string.Join("; ", items)}");
+    }
+
+    static void LogOutlinesOnce()
+    {
+        if (outlinesLogged) return;
+        var items = new List<string>();
+        foreach (var o in UnityEngine.Object.FindObjectsOfType(Il2CppType.Of<CustomPassVolume>()))
+        {
+            var v = o.TryCast<CustomPassVolume>();
+            if (v == null) continue;
+            var pDesc = new List<string>();
+            var list = v.customPasses;
+            if (list != null)
+            {
+                for (int i = 0; i < list.Count; i++)
+                {
+                    var p = list[i];
+                    if (p == null) continue;
+                    var klass = IL2CPP.il2cpp_object_get_class(p.Pointer);
+                    var field = klass != IntPtr.Zero ? IL2CPP.il2cpp_class_get_field_from_name(klass, "_layerMask") : IntPtr.Zero;
+                    string maskStr = "-";
+                    if (field != IntPtr.Zero)
+                    {
+                        int m = 0;
+                        unsafe { IL2CPP.il2cpp_field_get_value(p.Pointer, field, &m); }
+                        maskStr = $"0x{m:X8}";
+                    }
+                    pDesc.Add($"{p.GetIl2CppType().Name}(en={p.enabled},mask={maskStr})");
+                }
+            }
+            items.Add($"{v.name}[en={v.enabled},pt={v.injectionPoint},outline={OutlineBudget.IsOutlineVolume(v.name)},passes={string.Join("+", pDesc)}]");
+        }
+        if (items.Count == 0) return;
+        outlinesLogged = true;
+        XrStereoPlugin.L.LogInfo($"CustomPassVolumes ({items.Count}): {string.Join("; ", items)}");
+    }
+
+    public static void SetBattleCuts(bool battle, TerrainConfig terrainWant, OutlineMode outlineWant)
+    {
+        if (battle) { LogTerrainsOnce(); LogOutlinesOnce(); }
+        else { terrainLogged = false; outlinesLogged = false; }
+        var tCfg = battle ? terrainWant : TerrainConfig.Default;
+        if (terrainBudget.Update(tCfg, ActiveTerrains))
+            XrStereoPlugin.L.LogInfo($"TerrainBudget active={tCfg.Active} pe={tCfg.PixelError} maxLod={tCfg.MaxLod} inst={tCfg.DrawInstanced} noShad={tCfg.DisableShadows}: {terrainBudget.Count} terrains.");
+        var oMode = battle ? outlineWant : OutlineMode.Default;
+        int tBits = battle ? ActiveTerrainLayerBits() : 0;
+        if (outlineBudget.Update(oMode, tBits, ActiveOutlineVolumes))
+            XrStereoPlugin.L.LogInfo($"OutlineBudget mode={oMode} terrainBits=0x{tBits:X8}: {outlineBudget.VolumesChanged} volumes, {outlineBudget.PassesChanged} passes.");
+    }
     static IEnumerable<UnityEngine.Rendering.HighDefinition.HDShadowSettings> ShadowProfiles()
     {
         foreach (var o in UnityEngine.Object.FindObjectsOfType(Il2CppType.Of<Volume>()))

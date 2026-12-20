@@ -18,7 +18,7 @@ internal unsafe sealed class XrHands
     internal struct Location { public int Type; public IntPtr Next; public ulong Flags; public XrPosef Pose; }
     internal struct Query { public int Type; public IntPtr Next; public ulong Action, Hand; }
     internal struct Value { public int Type; public IntPtr Next; public float Float; public uint Changed; public long Time; public uint Active; }
-    internal readonly record struct Sample(bool Valid, XrPosef Aim, XrPosef GripPose, float Trigger, float Grip, float Reset = 0, float Confirm = 0, System.Numerics.Vector2 Stick = default, float Pause = 0, bool PromptActive = false);
+    internal readonly record struct Sample(bool Valid, XrPosef Aim, XrPosef GripPose, float Trigger, float Grip, float Reset = 0, float Confirm = 0, System.Numerics.Vector2 Stick = default, float Pause = 0, bool PromptActive = false, bool InactiveGrip = false);
 
     readonly ulong session, set, trigger, squeeze, reset, confirm, axisX, axisY, pause;
     readonly ulong[] hands, aims = new ulong[2], grips = new ulong[2];
@@ -144,22 +144,32 @@ internal unsafe sealed class XrHands
         }
         var a = new Location { Type = 42 };
         var g = new Location { Type = 42 };
-        bool tracked = locate(aims[i], space, time, &a) == 0 && (a.Flags & 15) == 15 &&
-            locate(grips[i], space, time, &g) == 0 && (g.Flags & 15) == 15;
-        if (!tracked && !prompt) return default;
+        bool aimTracked = locate(aims[i], space, time, &a) == 0 && (a.Flags & 15) == 15;
+        bool gripTracked = locate(grips[i], space, time, &g) == 0 && (g.Flags & 15) == 15;
+        if (!aimTracked && !prompt) return default;
         var t = Read(trigger);
         var c = Read(confirm);
         var s = Read(squeeze);
-        // A resting controller can report buttons before both poses track.
-        if (prompt && (!tracked || t.Active == 0 || s.Active == 0))
-            return new(false, default, default, t.Active != 0 ? t.Float : 0, 0,
-                Confirm: c.Active != 0 ? c.Float : 0, PromptActive: t.Active != 0 || c.Active != 0);
         var b = Read(reset);
         var x = Read(axisX);
         var y = Read(axisY);
         var p = i == 1 ? Read(pause) : default;
-        return new(t.Active != 0 && s.Active != 0, a.Pose, g.Pose, t.Float, s.Float,
+        return BuildSample(aimTracked, gripTracked, a.Pose, g.Pose, prompt, t, c, s, b, x, y, p);
+    }
+
+    // Do not invalidate pointing/clicking when squeeze/value is inactive or grip pose lags behind aim.
+    internal static Sample BuildSample(bool aimTracked, bool gripTracked, XrPosef aimPose, XrPosef gripPose,
+        bool prompt, Value t, Value c, Value s, Value b, Value x, Value y, Value p)
+    {
+        if (!aimTracked && !prompt) return default;
+        // A resting controller can report buttons before poses track.
+        if (prompt && (!aimTracked || t.Active == 0))
+            return new(false, default, default, t.Active != 0 ? t.Float : 0, 0,
+                Confirm: c.Active != 0 ? c.Float : 0, PromptActive: t.Active != 0 || c.Active != 0);
+        return new(aimTracked && t.Active != 0, aimPose, gripTracked ? gripPose : aimPose,
+            t.Float, s.Active != 0 ? s.Float : 0,
             b.Active != 0 ? b.Float : 0, c.Active != 0 ? c.Float : 0,
-            new(x.Active != 0 ? x.Float : 0, y.Active != 0 ? y.Float : 0), p.Active != 0 ? p.Float : 0);
+            new(x.Active != 0 ? x.Float : 0, y.Active != 0 ? y.Float : 0),
+            p.Active != 0 ? p.Float : 0, InactiveGrip: t.Active != 0 && s.Active == 0);
     }
 }

@@ -17,6 +17,7 @@ internal sealed partial class GamePointer
     public bool LeftHeld => device != null && device.leftButton.isPressed;
     public bool RightHeld => device != null && device.rightButton.isPressed;
     Button held;
+    readonly StuckMouseGuard stuckMouse = new();
     int sentFrame = -1, blockedFrame = -1;
     internal object Output => new { queued = sentFrame == Time.frameCount, pixel = last, button = held,
         key = synthetic.ToString(), physicalDrag = blockedFrame == Time.frameCount,
@@ -388,8 +389,15 @@ internal sealed partial class GamePointer
             if (held == Button.Up && (mouse->buttons & 3) != 0)
             {
                 blockedFrame = Time.frameCount;
+                if (stuckMouse.ShouldClear(Motion.Menu, held, mouse->buttons))
+                {
+                    mouse->buttons = (ushort)(mouse->buttons & ~3);
+                    InputSystem.QueueEvent(evt);
+                    XrStereoPlugin.L.LogInfo("Menu auto-cleared stuck native mouse button");
+                }
                 return; // physical mouse owns a drag
             }
+            stuckMouse.Reset();
             var target = new Vector2(pixel.X, pixel.Y);
             mouse->delta = target - mouse->position;
             mouse->position = target;
